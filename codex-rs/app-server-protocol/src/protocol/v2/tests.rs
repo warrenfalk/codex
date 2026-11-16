@@ -1395,12 +1395,36 @@ fn fs_copy_params_round_trip_with_recursive_directory_copy() {
 }
 
 #[test]
+fn thread_project_env_read_response_round_trips_foreign_paths() {
+    for (cwd, envrc) in [
+        ("/home/alice/repo", "/home/alice/repo/.envrc"),
+        (r"C:\Users\Alice\repo", r"C:\Users\Alice\repo\.envrc"),
+    ] {
+        let value = json!({
+            "projectEnv": {
+                "threadId": "thr_123",
+                "status": "ready",
+                "cwd": cwd,
+                "envrcPath": envrc,
+                "message": null,
+                "updatedAt": 123,
+                "watchedInputCount": 1,
+            },
+        });
+        let decoded = serde_json::from_value::<ThreadProjectEnvReadResponse>(value.clone())
+            .expect("read project environment status with server-native paths");
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+    }
+}
+
+#[test]
 fn thread_shell_command_params_round_trip() {
     for timeout_ms in [None, Some(0), Some(28_800_000)] {
         let params = ThreadShellCommandParams {
             thread_id: "thr_123".to_string(),
             command: "printf 'hello world\\n'".to_string(),
             timeout_ms,
+            project_env: None,
         };
 
         let value = serde_json::to_value(&params).expect("serialize thread/shellCommand params");
@@ -1410,6 +1434,7 @@ fn thread_shell_command_params_round_trip() {
                 "threadId": "thr_123",
                 "command": "printf 'hello world\\n'",
                 "timeoutMs": timeout_ms,
+                "projectEnv": null,
             })
         );
 
@@ -1432,6 +1457,7 @@ fn thread_shell_command_params_without_timeout_remain_valid() {
             thread_id: "thr_123".to_string(),
             command: "echo hello".to_string(),
             timeout_ms: None,
+            project_env: None,
         }
     );
 }

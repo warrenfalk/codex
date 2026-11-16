@@ -66,6 +66,12 @@ fn exec_command_tool_matches_expected_spec() {
                 )),
         ),
         (
+            "project_env".to_string(),
+            JsonSchema::string(Some(
+                "Project environment loading mode: auto (default) or bypass.".to_string(),
+            )),
+        ),
+        (
             "login".to_string(),
             JsonSchema::boolean(Some(
                     if crate::shell::default_user_shell().shell_type == crate::shell::ShellType::PowerShell {

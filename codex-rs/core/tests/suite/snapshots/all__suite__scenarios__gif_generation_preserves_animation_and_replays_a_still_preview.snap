@@ -16,8 +16,8 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=97553b6375920580):
-        - namespace/functions; hash=aca887ef399aebba
+00:additional_tools/developer (3; hash=729180dea18c147d):
+        - namespace/functions; hash=39f4b9e433c76b49
           - function/exec_command
           - function/write_stdin
           - function/request_user_input

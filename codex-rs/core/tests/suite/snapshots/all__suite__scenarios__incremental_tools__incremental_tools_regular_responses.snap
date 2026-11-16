@@ -19,8 +19,8 @@ Settings:
   tools (1; hash=16d317804b13dd3d):
     - web_search; hash=e214d4db1bc49e89
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=b3f9de88bb863770):
-        - namespace/functions; hash=ee349513b63bdca2
+00:additional_tools/developer (2; hash=76238c46c177441a):
+        - namespace/functions; hash=67aca3742ef6e192
           - custom/exec
           - function/wait
           - function/exec_command
@@ -49,8 +49,8 @@ Settings:
 Settings: relative to window 1
   model: "updated-tools-model"
 -- request 3 (turn) --
-00:additional_tools/developer (2; hash=b3f9de88bb863770):
-        - namespace/functions; hash=ee349513b63bdca2
+00:additional_tools/developer (2; hash=76238c46c177441a):
+        - namespace/functions; hash=67aca3742ef6e192
           - custom/exec
           - function/wait
           - function/exec_command
@@ -96,8 +96,8 @@ Settings: relative to window 1
 ## Window 3 (after request 5: input diverged at item 00)
 Settings: same as window 2
 -- request 6 (turn) --
-00:additional_tools/developer (2; hash=2bfff69f5a101a44):
-        - namespace/functions; hash=427bc355d0340fb0
+00:additional_tools/developer (2; hash=08b26de6ae204eee):
+        - namespace/functions; hash=e3cab9127e7604b4
           - custom/exec
           - function/wait
           - function/exec_command
