@@ -376,6 +376,8 @@ define_runtime_action_bindings! {
         redo,
     ],
     "editor" => Editor, editor, editor [
+        undo,
+        redo,
         insert_newline,
         move_left,
         move_right,

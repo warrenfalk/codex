@@ -173,6 +173,8 @@ define_keymap_actions! {
         redo => "Redo the last composer edit.",
     }
     editor "Editor" {
+        undo => "Undo the most recent draft edit.",
+        redo => "Redo the most recently undone draft edit.",
         insert_newline => "Insert a newline in the editor.",
         move_left => "Move the cursor left.",
         move_right => "Move the cursor right.",

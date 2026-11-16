@@ -237,11 +237,14 @@ impl KeymapContextSet {
         {
             return true;
         }
-        if self.0 & COMPOSER_EDIT_ONLY != 0 && action.context == KeymapContext::Composer {
-            let edit = matches!(action.action, "undo" | "redo");
-            return edit != self.contains(KeymapContext::Composer);
-        }
-        if action.context == KeymapContext::Composer && matches!(action.action, "undo" | "redo") {
+        if matches!(
+            action.context,
+            KeymapContext::Composer | KeymapContext::Editor
+        ) && matches!(action.action, "undo" | "redo")
+        {
+            if self.0 & COMPOSER_EDIT_ONLY != 0 {
+                return !self.contains(KeymapContext::Composer);
+            }
             return self.contains(KeymapContext::Composer) && self.contains(KeymapContext::Editor);
         }
         if action.context == KeymapContext::Pager && action.action == "mark_markdown" {

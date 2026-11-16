@@ -3,12 +3,9 @@
 //! A textarea does not own pending paste payloads, image attachments, or mention targets. Keeping
 //! edit transactions here lets one snapshot restore those values together with visible text. Keys
 //! and direct composer-owned changes share the same bounded transaction state.
-//! Committed snapshots share a byte budget. One pending edit snapshot has its own matching cap,
-//! so canceled commands cannot evict committed history.
+//! Undo and redo each have a byte and entry budget. A pending edit cannot evict committed history.
 
 use std::collections::VecDeque;
-use std::time::Duration;
-use std::time::Instant;
 
 use super::super::textarea::VimPersistentState;
 use super::ChatComposer;
@@ -16,12 +13,18 @@ use super::ComposerDraft;
 use crate::key_hint::KeyBindingListExt;
 use crossterm::event::KeyEvent;
 
-const MAX_UNDO_STEPS: usize = 64;
-const MAX_UNDO_BYTES: usize = 8 * 1024 * 1024;
+const MAX_UNDO_STEPS: usize = 100;
+const MAX_UNDO_BYTES: usize = 16 * 1024 * 1024;
 
 enum EditDirection {
     Undo,
     Redo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeleteDirection {
+    Backward,
+    Forward,
 }
 
 #[derive(Debug)]
@@ -29,8 +32,11 @@ enum TypingEdit {
     Start,
     ReplaceSelection(usize),
     Continue,
-    BackspaceStart,
-    BackspaceContinue(usize),
+    DeleteStart(DeleteDirection),
+    DeleteContinue {
+        direction: DeleteDirection,
+        text_len: usize,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -38,9 +44,9 @@ pub(super) struct EditHistory {
     undo: VecDeque<ComposerDraft>,
     redo: VecDeque<ComposerDraft>,
     pending: Option<ComposerDraft>,
-    typing: Option<(Instant, Instant, usize, Option<usize>)>,
+    typing: Option<(usize, Option<usize>)>,
     typing_edit: Option<TypingEdit>,
-    backspace: Option<(Instant, usize)>,
+    deletion: Option<(DeleteDirection, usize)>,
 }
 
 impl ComposerDraft {
@@ -72,35 +78,27 @@ impl EditHistory {
         current: impl FnOnce() -> ComposerDraft,
     ) -> Option<ComposerDraft> {
         self.typing = None;
-        self.backspace = None;
+        self.deletion = None;
         let (from, to) = match direction {
             EditDirection::Undo => (&mut self.undo, &mut self.redo),
             EditDirection::Redo => (&mut self.redo, &mut self.undo),
         };
         let snapshot = from.pop_back()?;
-        let current = current();
-        if current.history_bytes() <= MAX_UNDO_BYTES {
-            to.push_back(current);
-        } else {
-            to.clear();
-        }
-        self.trim();
+        to.push_back(current());
+        Self::trim(to);
         Some(snapshot)
     }
 
-    fn trim(&mut self) {
-        while self.undo.len() > MAX_UNDO_STEPS
-            || self
-                .undo
-                .iter()
-                .chain(self.redo.iter())
-                .map(ComposerDraft::history_bytes)
-                .sum::<usize>()
-                > MAX_UNDO_BYTES
-        {
-            if self.undo.pop_front().is_none() {
-                self.redo.pop_front();
-            }
+    fn trim(stack: &mut VecDeque<ComposerDraft>) {
+        let mut bytes = stack
+            .iter()
+            .map(ComposerDraft::history_bytes)
+            .sum::<usize>();
+        while stack.len() > 1 && (stack.len() > MAX_UNDO_STEPS || bytes > MAX_UNDO_BYTES) {
+            bytes -= stack
+                .pop_front()
+                .expect("multiple draft snapshots")
+                .history_bytes();
         }
     }
 }
@@ -116,7 +114,7 @@ impl ChatComposer {
         if self.config.undo_enabled && !self.draft.textarea.is_vim_enabled() {
             self.edit_history.undo.push_back(destination);
             self.edit_history.redo.clear();
-            self.edit_history.trim();
+            EditHistory::trim(&mut self.edit_history.undo);
         }
     }
 
@@ -126,7 +124,10 @@ impl ChatComposer {
         }
         (self.config.undo_enabled
             && !self.draft.textarea.is_vim_enabled()
-            && (self.redo_keys.is_pressed(event) || self.undo_keys.is_pressed(event)))
+            && (self.redo_keys.is_pressed(event)
+                || self.undo_keys.is_pressed(event)
+                || self.editor_keymap.redo.is_pressed(event)
+                || self.editor_keymap.undo.is_pressed(event)))
             || (self.draft.textarea.is_vim_normal_mode()
                 && !self.draft.textarea.is_vim_operator_pending()
                 && !self.popups.active()
@@ -145,9 +146,13 @@ impl ChatComposer {
             self.finish_edit();
             self.popups.active = super::ActivePopup::None;
         }
-        let direction = if (normal && self.vim_normal_keymap.redo.is_pressed(event))
-            || (!normal && self.redo_keys.is_pressed(event))
-        {
+        let redo = if normal {
+            self.vim_normal_keymap.redo.is_pressed(event)
+        } else {
+            self.editor_keymap.redo.is_pressed(event)
+                || (!self.editor_keymap.undo.is_pressed(event) && self.redo_keys.is_pressed(event))
+        };
+        let direction = if redo {
             EditDirection::Redo
         } else {
             EditDirection::Undo
@@ -181,10 +186,10 @@ impl ChatComposer {
             return;
         }
         let selection = self.draft.textarea.mouse_selection_range();
-        let typing = (crate::key_hint::is_plain_text_key_event(event)
+        let typing = (self.editor_keymap.insert_newline.is_pressed(event)
+            || crate::key_hint::is_plain_text_key_event(event)
             || matches!(event.code, crossterm::event::KeyCode::Char(_))
                 && crate::key_hint::is_altgr(event.modifiers))
-            && !self.editor_keymap.insert_newline.is_pressed(event)
             && !self.editor_keymap.delete_backward_word.is_pressed(event);
         if !typing
             && !matches!(
@@ -199,21 +204,29 @@ impl ChatComposer {
         if self.edit_history.pending.is_some() || self.edit_history.typing_edit.is_some() {
             return;
         }
-        let previous_backspace = self.edit_history.backspace.take();
-        if self.editor_keymap.delete_backward.is_pressed(event)
+        let previous_deletion = self.edit_history.deletion.take();
+        let direction = if self.editor_keymap.delete_backward.is_pressed(event)
             && !self.editor_keymap.delete_backward_word.is_pressed(event)
+        {
+            Some(DeleteDirection::Backward)
+        } else if self.editor_keymap.delete_forward.is_pressed(event) {
+            Some(DeleteDirection::Forward)
+        } else {
+            None
+        };
+        if let Some(direction) = direction
             && selection.is_none()
             && !self.popups.active()
             && self.attachments.selected_remote_image_index.is_none()
         {
             self.edit_history.typing = None;
-            if previous_backspace.is_some_and(|(last, cursor)| {
-                last.elapsed() < Duration::from_millis(500) && cursor == self.current_cursor()
-            }) {
-                self.edit_history.typing_edit =
-                    Some(TypingEdit::BackspaceContinue(self.current_cursor()));
+            if previous_deletion == Some((direction, self.current_cursor())) {
+                self.edit_history.typing_edit = Some(TypingEdit::DeleteContinue {
+                    direction,
+                    text_len: self.draft.textarea.text().len(),
+                });
             } else {
-                self.edit_history.typing_edit = Some(TypingEdit::BackspaceStart);
+                self.edit_history.typing_edit = Some(TypingEdit::DeleteStart(direction));
                 self.begin_edit_transaction();
             }
             return;
@@ -230,18 +243,13 @@ impl ChatComposer {
             self.edit_history.typing = None;
             return;
         }
-        let now = Instant::now();
         if typing
             && selection.is_none()
             && !self.popups.active()
             && self
                 .edit_history
                 .typing
-                .is_some_and(|(start, last, cursor, _)| {
-                    now.duration_since(start) < Duration::from_secs(1)
-                        && now.duration_since(last) < Duration::from_millis(500)
-                        && cursor == self.current_cursor()
-                })
+                .is_some_and(|(cursor, _)| cursor == self.current_cursor())
         {
             self.edit_history.typing_edit = Some(TypingEdit::Continue);
             return;
@@ -270,7 +278,7 @@ impl ChatComposer {
             && self
                 .edit_history
                 .typing
-                .is_some_and(|(_, _, _, selection)| selection == Some(start));
+                .is_some_and(|(_, selection)| selection == Some(start));
         if replacement && let Some(snapshot) = self.edit_history.undo.pop_back() {
             self.edit_history.pending = Some(snapshot);
             self.edit_history.typing_edit = None;
@@ -337,11 +345,8 @@ impl ChatComposer {
         }
 
         self.edit_history.typing = None;
-        self.edit_history.backspace = None;
+        self.edit_history.deletion = None;
         self.begin_edit_transaction();
-        if self.edit_history.pending.is_none() {
-            return false;
-        }
         if self.draft.textarea.is_vim_enabled() {
             let mut vim_state = VimPersistentState::default();
             self.draft
@@ -356,25 +361,7 @@ impl ChatComposer {
     }
 
     pub(super) fn begin_edit_transaction(&mut self) {
-        let visible_bytes = self.draft.textarea.text().len();
-        let paste_bytes = self
-            .draft
-            .pending_pastes
-            .iter()
-            .map(|(placeholder, pasted)| placeholder.len() + pasted.len())
-            .sum::<usize>();
-        if visible_bytes.saturating_add(paste_bytes) > MAX_UNDO_BYTES {
-            self.edit_history = EditHistory::default();
-            return;
-        }
-
-        let snapshot = self.snapshot_draft();
-        if snapshot.history_bytes() <= MAX_UNDO_BYTES {
-            self.edit_history.pending = Some(snapshot);
-            self.edit_history.trim();
-        } else {
-            self.edit_history = EditHistory::default();
-        }
+        self.edit_history.pending = Some(self.snapshot_draft());
     }
 
     /// Commit an ordinary edit or a complete Vim command or insert session.
@@ -389,20 +376,30 @@ impl ChatComposer {
         if !self.draft.textarea.is_vim_enabled() && self.draft.paste_burst.is_active() {
             return;
         }
+        self.commit_edit();
+    }
+
+    pub(super) fn commit_edit(&mut self) {
         let typing_edit = self.edit_history.typing_edit.take();
-        if let Some(TypingEdit::BackspaceContinue(previous)) = typing_edit {
-            let cursor = self.current_cursor();
-            self.edit_history.backspace = (cursor < previous).then(|| (Instant::now(), cursor));
+        if let Some(TypingEdit::DeleteContinue {
+            direction,
+            text_len,
+        }) = typing_edit
+        {
+            self.edit_history.deletion = (self.draft.textarea.text().len() < text_len)
+                .then(|| (direction, self.current_cursor()));
             return;
         }
+        let last_char = self.draft.textarea.text()[..self.draft.textarea.cursor()]
+            .chars()
+            .next_back();
+        let typing_boundary = matches!(last_char, Some('.' | ',' | ';' | ':' | '?' | '!' | '\n'));
         if matches!(typing_edit, Some(TypingEdit::Continue)) {
             let cursor = self.current_cursor();
             self.edit_history.typing =
-                self.edit_history
-                    .typing
-                    .and_then(|(start, _, previous, selection)| {
-                        (cursor > previous).then_some((start, Instant::now(), cursor, selection))
-                    });
+                self.edit_history.typing.and_then(|(previous, selection)| {
+                    (cursor > previous && !typing_boundary).then_some((cursor, selection))
+                });
             return;
         }
         let Some(snapshot) = self.edit_history.pending.take() else {
@@ -417,24 +414,20 @@ impl ChatComposer {
             }
         }
 
-        let now = Instant::now();
         self.edit_history.redo.clear();
         self.edit_history.undo.push_back(snapshot);
-        self.edit_history.backspace = matches!(typing_edit, Some(TypingEdit::BackspaceStart))
-            .then(|| (now, self.current_cursor()));
-        self.edit_history.typing = match typing_edit {
-            Some(TypingEdit::Start) => Some((now, now, self.current_cursor(), None)),
-            Some(TypingEdit::ReplaceSelection(start)) => {
-                Some((now, now, self.current_cursor(), Some(start)))
-            }
-            Some(
-                TypingEdit::Continue
-                | TypingEdit::BackspaceStart
-                | TypingEdit::BackspaceContinue(_),
-            )
-            | None => None,
+        self.edit_history.deletion = match typing_edit {
+            Some(TypingEdit::DeleteStart(direction)) => Some((direction, self.current_cursor())),
+            _ => None,
         };
-        self.edit_history.trim();
+        self.edit_history.typing = match typing_edit {
+            Some(TypingEdit::Start) if !typing_boundary => Some((self.current_cursor(), None)),
+            Some(TypingEdit::ReplaceSelection(start)) if !typing_boundary => {
+                Some((self.current_cursor(), Some(start)))
+            }
+            _ => None,
+        };
+        EditHistory::trim(&mut self.edit_history.undo);
     }
 }
 

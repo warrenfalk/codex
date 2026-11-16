@@ -26,11 +26,11 @@ impl ChatComposer {
         text: &str,
         shell_prefix: ShellPrefixHandling,
     ) {
+        let started_edit = self.begin_direct_edit();
         self.draft.skill_completion_space = None;
         if !text.is_empty() && self.sparkle.draft.get() == sparkle::SparkleDraft::Untouched {
             self.dismiss_sparkle();
         }
-        let started_edit = self.begin_direct_edit();
         let elements_before = target
             .replaces_text()
             .then(|| self.draft.textarea.element_payloads());
@@ -100,9 +100,8 @@ impl ChatComposer {
     }
 
     pub(crate) fn flush_pending_paste_burst(&mut self) {
-        if let Some(pasted) = self.draft.paste_burst.flush_before_modified_input() {
-            self.apply_paste(pasted);
-        }
+        let pending = self.draft.paste_burst.flush_pending();
+        self.apply_paste_burst_flush(pending);
     }
 
     pub(in crate::bottom_pane) fn paste_handoff_deadline(&self) -> Option<Instant> {
@@ -138,10 +137,9 @@ impl ChatComposer {
     /// When transitioning from enabled → disabled, we "defuse" any in-flight burst state so it
     /// cannot affect subsequent normal typing:
     ///
-    /// - First, flush held/buffered text via [`PasteBurst::flush_before_modified_input`] and
-    ///   integrate it with [`Self::apply_paste`]. Its key events have already been classified;
-    ///   [`Self::handle_paste`] classifies explicit terminal pastes before using the same
-    ///   integration path (large-paste placeholders, image-path detection, and popup sync).
+    /// - First, settle held typing and buffered pastes with [`Self::flush_pending_paste_burst`].
+    ///   Held typing stays in its edit group, and buffered paste uses the same integration path
+    ///   as a terminal paste (large-paste placeholders, image-path detection, and popup sync).
     /// - Then clear the burst timing and Enter-suppression window via
     ///   [`PasteBurst::clear_after_explicit_paste`].
     ///
@@ -168,7 +166,12 @@ impl ChatComposer {
     /// - Input handling via [`ChatComposer::handle_input_basic`], so a due burst does not lag.
     /// - Submission, before deciding whether Enter belongs to an active paste burst.
     pub(super) fn handle_paste_burst_flush(&mut self, now: Instant) -> bool {
-        match self.draft.paste_burst.flush_if_due(now) {
+        let pending = self.draft.paste_burst.flush_if_due(now);
+        self.apply_paste_burst_flush(pending)
+    }
+
+    fn apply_paste_burst_flush(&mut self, pending: FlushResult) -> bool {
+        match pending {
             FlushResult::Paste(pasted) => {
                 self.apply_paste(pasted);
                 if !self.draft.textarea.is_vim_enabled() {
@@ -220,7 +223,6 @@ impl ChatComposer {
         pasted: String,
         shell_prefix: ShellPrefixHandling,
     ) -> bool {
-        self.draft.skill_completion_space = None;
         let pasted = pasted.replace("\r\n", "\n").replace('\r', "\n");
         let pasted = sanitize_user_text(pasted.into());
         if self.history_search.is_some() {
@@ -235,6 +237,7 @@ impl ChatComposer {
         }
         self.draft.textarea_state.get_mut().follow_cursor();
         let started_edit = self.begin_direct_edit();
+        self.draft.skill_completion_space = None;
         let elements_before = self.draft.textarea.element_payloads();
         let target = self.draft.textarea.edit_target();
         let before_cursor = &self.draft.textarea.text()[..target.start()];

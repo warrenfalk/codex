@@ -67,6 +67,13 @@
 //! drafts while their command warning is visible. The composer renders that warning
 //! above ambient footer hints; dismissal leaves the draft available for literal submission.
 //!
+//! Undo and redo keep bounded snapshots of the full draft, including its attachments and
+//! pending paste payloads. Cursor motion ends the current group. Punctuation and newline end
+//! a typing group after insertion, and backward and forward deletions form separate groups.
+//! Confirmed pastes, completions, clears, and external-editor edits are individual changes.
+//! History recall establishes a new baseline, and canceling a search restores its saved draft
+//! and edit history. Vim commands and insert sessions keep their own edit boundaries.
+//!
 //! # Completion and Popup Dismissal
 //!
 //! All completion suggestions render above the composer and preserve its footer.
@@ -448,6 +455,9 @@ mod slash_argument;
 mod slash_input;
 mod sparkle;
 mod status_surface;
+#[cfg(test)]
+#[path = "chat_composer/undo_tests.rs"]
+mod undo_tests;
 mod vim_register;
 mod vim_search;
 mod warning_notice;
@@ -657,7 +667,7 @@ impl ChatComposerConfig {
             blockquote_paste_enabled: true,
             trim_submission: true,
             reset_vim_on_submission: true,
-            undo_enabled: false,
+            undo_enabled: true,
         }
     }
 }
@@ -738,6 +748,7 @@ pub(crate) enum ShellPrefixHandling {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ComposerDraft {
     is_bash_mode: bool,
+    skill_completion_space: Option<usize>,
     pub(super) text: String,
     text_elements: Vec<TextElement>,
     local_image_paths: Vec<PathBuf>,
@@ -1394,8 +1405,13 @@ impl ChatComposer {
     /// are renumbered to `[Image #M+1]..[Image #N]` (where `M` is the number of
     /// remote images). Cursor is placed at the end after rebuilding elements.
     pub(crate) fn apply_external_edit(&mut self, text: String) {
+        self.flush_pending_paste_burst();
+        self.commit_edit();
+        let record_edit = self.config.undo_enabled || self.draft.textarea.is_vim_enabled();
+        if record_edit {
+            self.begin_edit_transaction();
+        }
         self.note_sparkle_replaced_text(&text);
-        self.edit_history = EditHistory::default();
         self.draft.pending_pastes.clear();
         let (text, _) = self.imported_text_for_textarea(text, Vec::new());
 
@@ -1471,6 +1487,9 @@ impl ChatComposer {
             .textarea
             .set_cursor(self.draft.textarea.text().len());
         self.sync_popups();
+        if record_edit {
+            self.commit_edit();
+        }
     }
 
     /// Enable or disable Vim editing for the composer textarea.
@@ -1765,6 +1784,7 @@ impl ChatComposer {
         let (mention_bindings, mention_ranges) = self.snapshot_mention_bindings_with_ranges();
         ComposerDraft {
             is_bash_mode: self.draft.is_bash_mode,
+            skill_completion_space: self.draft.skill_completion_space,
             text: self.current_text(),
             text_elements: self.current_text_elements(),
             local_image_paths: self.attachments.local_image_paths(),
@@ -1779,6 +1799,7 @@ impl ChatComposer {
     pub(super) fn restore_draft(&mut self, draft: ComposerDraft) {
         let ComposerDraft {
             is_bash_mode,
+            skill_completion_space,
             text,
             text_elements,
             local_image_paths,
@@ -1814,6 +1835,7 @@ impl ChatComposer {
         }
         self.set_pending_pastes(pending_pastes);
         self.set_current_cursor(cursor);
+        self.draft.skill_completion_space = skill_completion_space;
         self.sync_popups();
     }
 
@@ -1874,9 +1896,7 @@ impl ChatComposer {
 
     /// Flush buffered typing before clearing so cancellation preserves the complete draft in history.
     pub(crate) fn clear_for_ctrl_c(&mut self) -> Option<String> {
-        if let Some(pasted) = self.draft.paste_burst.flush_before_modified_input() {
-            self.apply_paste(pasted);
-        }
+        self.flush_pending_paste_burst();
         if self.is_empty() {
             return None;
         }
@@ -2101,7 +2121,8 @@ impl ChatComposer {
         }
 
         let is_char = matches!(key_event.code, KeyCode::Char(_));
-        if !is_char {
+        let restores_draft = self.wants_edit_history_key(key_event);
+        if !is_char && !restores_draft {
             if self.draft.skill_completion_space.is_some() && self.draft.paste_burst.is_active() {
                 self.handle_paste_burst_flush(tokio::time::Instant::now().into_std());
             }
@@ -2130,7 +2151,7 @@ impl ChatComposer {
         if !self.draft.textarea.is_vim_enabled() {
             self.finish_edit();
         }
-        if is_char && !self.draft.paste_burst.is_active() {
+        if is_char && !restores_draft && !self.draft.paste_burst.is_active() {
             self.draft.skill_completion_space = None;
         }
         self.after_sparkle_key(before, &result.0);
