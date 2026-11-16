@@ -30,6 +30,7 @@ pub(crate) enum StatusSurfacePreviewItem {
     ContextUsed,
     FiveHourLimit,
     WeeklyLimit,
+    WeeklyLimitBar,
     CodexVersion,
     ContextWindowSize,
     UsedTokens,
@@ -69,7 +70,8 @@ impl StatusSurfacePreviewItem {
             StatusSurfacePreviewItem::ContextRemaining => "Context 0% left",
             StatusSurfacePreviewItem::ContextUsed => "Context 0% used",
             StatusSurfacePreviewItem::FiveHourLimit => "primary 0%",
-            StatusSurfacePreviewItem::WeeklyLimit => "secondary 0%",
+            StatusSurfacePreviewItem::WeeklyLimit => "limit 55%, time 48%",
+            StatusSurfacePreviewItem::WeeklyLimitBar => "[█████████│█░░░░░░░░░]",
             StatusSurfacePreviewItem::CodexVersion => "0.0.0",
             StatusSurfacePreviewItem::ContextWindowSize => "0 window",
             StatusSurfacePreviewItem::UsedTokens => "0 used",
@@ -110,6 +112,7 @@ impl StatusSurfacePreviewItem {
             Self::ContextUsed,
             Self::FiveHourLimit,
             Self::WeeklyLimit,
+            Self::WeeklyLimitBar,
             Self::CodexVersion,
             Self::ContextWindowSize,
             Self::UsedTokens,
@@ -221,9 +224,21 @@ impl StatusSurfacePreviewData {
         item: StatusSurfacePreviewItem,
         fallback: &str,
     ) -> String {
-        self.live_value_for(item)
+        let is_bar = item == StatusSurfacePreviewItem::WeeklyLimitBar;
+        let window = if is_bar {
+            StatusSurfacePreviewItem::WeeklyLimit
+        } else {
+            item
+        };
+        self.live_value_for(window)
             .and_then(rate_limit_preview_copy)
-            .map(|copy| copy.name.to_string())
+            .map(|copy| {
+                if is_bar {
+                    format!("{}-bar", copy.name)
+                } else {
+                    copy.name.to_string()
+                }
+            })
             .unwrap_or_else(|| fallback.to_string())
     }
 
@@ -250,24 +265,26 @@ impl StatusSurfacePreviewData {
                 if !seen.insert(id.clone()) {
                     return None;
                 }
-                let copy = preview_item(item)
-                    .filter(|item| {
-                        matches!(
-                            item,
-                            StatusSurfacePreviewItem::FiveHourLimit
-                                | StatusSurfacePreviewItem::WeeklyLimit
-                        )
-                    })
-                    .and_then(|item| self.live_value_for(item))
-                    .and_then(rate_limit_preview_copy);
-                let (name, description) = copy.map_or_else(
-                    || (id.clone(), description(item).to_string()),
-                    |copy| (copy.name.to_string(), copy.description.to_string()),
-                );
+                let default_description = description(item);
+                let (name, description) = match preview_item(item) {
+                    Some(preview @ StatusSurfacePreviewItem::FiveHourLimit) => self
+                        .live_value_for(preview)
+                        .and_then(rate_limit_preview_copy)
+                        .map_or_else(
+                            || (id.clone(), default_description),
+                            |copy| (copy.name.to_string(), copy.description),
+                        ),
+                    Some(preview @ (StatusSurfacePreviewItem::WeeklyLimit
+                    | StatusSurfacePreviewItem::WeeklyLimitBar)) => (
+                        self.rate_limit_item_name(preview, &id),
+                        default_description,
+                    ),
+                    _ => (id.clone(), default_description),
+                };
                 Some(MultiSelectItem {
                     id,
                     name,
-                    description: Some(description),
+                    description: Some(description.to_string()),
                     enabled,
                     ..Default::default()
                 })
