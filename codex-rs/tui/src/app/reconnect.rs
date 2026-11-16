@@ -28,6 +28,7 @@ pub(super) struct Reconnected {
     bootstrap: AppServerBootstrap,
     thread: Option<AppServerStartedThread>,
     archived_thread: Option<ThreadId>,
+    replaced_unmaterialized_thread: Option<ThreadId>,
 }
 
 #[expect(
@@ -80,6 +81,7 @@ pub(super) async fn reconnect(
                 .with_thread_tool_transport(task_tools.clone());
             stage = "loading session settings";
             let bootstrap = session.bootstrap(&config).await?;
+            let mut replaced_unmaterialized_thread = None;
             let (thread, archived_thread) = if let Some(thread_id) = thread_id {
                 stage = "resuming the conversation";
                 match session
@@ -113,6 +115,31 @@ pub(super) async fn reconnect(
                         return Err(error);
                     }
                     Err(error)
+                        if presentation == ReconnectPresentation::Conversation
+                            && error.chain().any(|cause| {
+                                matches!(
+                                    cause.downcast_ref::<TypedRequestError>(),
+                                    Some(TypedRequestError::Server { source, .. })
+                                        if source.message
+                                            == format!("no rollout found for thread id {thread_id}")
+                                            || source.message.contains("is not materialized yet")
+                                )
+                            }) =>
+                    {
+                        let started = session
+                            .start_thread_with_session_start_source(
+                                &local_settings,
+                                &config,
+                                /*session_start_source*/ None,
+                                /*remote_cwd_override*/ None,
+                                /*selected_profile*/ None,
+                                /*host_project_cwd*/ None,
+                            )
+                            .await?;
+                        replaced_unmaterialized_thread = Some(thread_id);
+                        (Some(started), None)
+                    }
+                    Err(error)
                         if matches!(
                             error.downcast_ref::<TypedRequestError>(),
                             Some(TypedRequestError::Server { method, source })
@@ -140,6 +167,7 @@ pub(super) async fn reconnect(
                 bootstrap,
                 thread,
                 archived_thread,
+                replaced_unmaterialized_thread,
             })
         };
         let result = tokio::time::timeout_at(deadline, attempt).await;
@@ -400,13 +428,23 @@ impl App {
             bootstrap,
             thread,
             archived_thread,
+            replaced_unmaterialized_thread,
         } = connected;
         session.model_provider_override = self.harness_overrides.model_provider.clone();
         let selected = self
             .chat_widget
             .selected_index_for_present_view(agents_overview::AGENTS_OVERVIEW_VIEW_ID)
             .and_then(|index| self.agents_overview.visible_thread_ids.get(index).copied());
-        let displayed = self.current_displayed_thread_id();
+        let displayed = match (
+            replaced_unmaterialized_thread,
+            thread.as_ref().map(|started| started.session.thread_id),
+            self.current_displayed_thread_id(),
+        ) {
+            (Some(replaced), Some(replacement), Some(displayed)) if displayed == replaced => {
+                Some(replacement)
+            }
+            (_, _, displayed) => displayed,
+        };
         let mut input = self.chat_widget.capture_thread_input_state();
         if let Some(input) = input.as_mut() {
             input.reconnect_pending = true;
@@ -566,6 +604,11 @@ impl App {
             } else {
                 self.agent_navigation.mark_stopped(id);
             }
+            if replaced_unmaterialized_thread
+                .is_some_and(|replaced| self.primary_thread_id == Some(replaced))
+            {
+                self.primary_thread_id = Some(id);
+            }
             if self.primary_thread_id == Some(id) {
                 self.restore_sidebar_agent_outcomes(
                     id,
@@ -680,6 +723,13 @@ impl App {
         self.feedback_audience = bootstrap.feedback_audience;
         if displayed.is_some_and(|id| !self.thread_unavailable(id)) {
             self.chat_widget.maybe_send_next_queued_input();
+        }
+        if replaced_unmaterialized_thread.is_some() {
+            self.chat_widget.add_info_message(
+                "Connected to a new app-server session because the previous session was not yet saved. Unconfirmed input was not resent; review the retained draft before submitting."
+                    .into(),
+                /*hint*/ None,
+            );
         }
         let connected_notice_key = crate::status::remote_connection::server_version_notice_key(
             &self.app_server_target,
