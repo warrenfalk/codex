@@ -433,25 +433,45 @@ async fn execute_inner(
                             let handle = &handle;
                             let thread_id = &arguments.thread_id;
                             async move {
-                                let items: ThreadItemsListResponse =
-                                    request(handle, |request_id| ClientRequest::ThreadItemsList {
-                                        request_id,
-                                        params: ThreadItemsListParams {
-                                            thread_id: thread_id.clone(),
-                                            turn_id: Some(turn.id.clone()),
-                                            cursor: None,
-                                            limit: Some(READ_ITEMS_PER_TURN),
-                                            sort_direction: Some(SortDirection::Desc),
-                                            defer_output: None,
-                                        },
-                                    })
-                                    .await?;
-                                turn.items = items
-                                    .data
-                                    .into_iter()
-                                    .rev()
-                                    .map(|entry| entry.item)
-                                    .collect();
+                                let capacity = READ_ITEMS_PER_TURN as usize;
+                                let mut items = Vec::with_capacity(capacity);
+                                let mut cursor = None;
+                                while items.len() < capacity {
+                                    let page: ThreadItemsListResponse =
+                                        request(handle, |request_id| {
+                                            ClientRequest::ThreadItemsList {
+                                                request_id,
+                                                params: ThreadItemsListParams {
+                                                    thread_id: thread_id.clone(),
+                                                    turn_id: Some(turn.id.clone()),
+                                                    cursor,
+                                                    limit: Some(READ_ITEMS_PER_TURN),
+                                                    sort_direction: Some(SortDirection::Desc),
+                                                    defer_output: None,
+                                                },
+                                            }
+                                        })
+                                        .await?;
+                                    // Private notes do not consume model-visible item slots.
+                                    items.extend(
+                                        page.data
+                                            .into_iter()
+                                            .filter(|entry| {
+                                                !matches!(
+                                                    &entry.item.payload,
+                                                    ThreadItemPayload::NoteToSelf { .. }
+                                                )
+                                            })
+                                            .take(capacity - items.len())
+                                            .map(|entry| entry.item),
+                                    );
+                                    let Some(next_cursor) = page.next_cursor else {
+                                        break;
+                                    };
+                                    cursor = Some(next_cursor);
+                                }
+                                items.reverse();
+                                turn.items = items;
                                 Ok::<_, String>(turn)
                             }
                         }))
@@ -956,7 +976,9 @@ async fn execute_inner(
                                 "turnStatus": latest_turn.as_ref().map(|turn| &turn.status),
                                 "latestItemId": latest_items
                                     .as_ref()
-                                    .and_then(|items| items.first())
+                                    .and_then(|items| items.iter().find(|entry| {
+                                        !matches!(&entry.item.payload, ThreadItemPayload::NoteToSelf { .. })
+                                    }))
                                     .map(|entry| entry.item.id())
                             }))
                             .map_err(|error| error.to_string())?;
@@ -1053,6 +1075,7 @@ async fn execute_inner(
                                     })),
                                     ThreadItemPayload::UserMessage { .. }
                                     | ThreadItemPayload::FunctionCallOutput { .. }
+                                    | ThreadItemPayload::NoteToSelf { .. }
                                     | ThreadItemPayload::HookPrompt { .. }
                                     | ThreadItemPayload::AgentMessage { .. }
                                     | ThreadItemPayload::Plan { .. }
@@ -1387,7 +1410,7 @@ fn turn_summary(turn: &Turn, include_outputs: bool, output_chars: usize) -> Valu
     let mut items: Vec<Value> = turn
         .item_payloads()
         .rev()
-        .map(|item| match item {
+        .filter_map(|item| Some(match item {
             ThreadItemPayload::UserMessage { id, content, .. } => json!({
                 "type": "userMessage",
                 "id": id,
@@ -1421,6 +1444,7 @@ fn turn_summary(turn: &Turn, include_outputs: bool, output_chars: usize) -> Valu
                     UserInput::Mention { name, path } => json!({"type": "mention", "name": name, "path": path}),
                 }).collect::<Vec<_>>()
             }),
+            ThreadItemPayload::NoteToSelf { .. } => return None,
             ThreadItemPayload::HookPrompt { id, fragments } => json!({
                 "type": "hookPrompt", "id": id, "fragmentCount": fragments.len()
             }),
@@ -1601,7 +1625,7 @@ fn turn_summary(turn: &Turn, include_outputs: bool, output_chars: usize) -> Valu
             ThreadItemPayload::ContextCompaction { id } => json!({
                 "type": "contextCompaction", "id": id
             }),
-        })
+        }))
         .take(READ_ITEMS_PER_TURN as usize)
         .collect();
     items.reverse();
