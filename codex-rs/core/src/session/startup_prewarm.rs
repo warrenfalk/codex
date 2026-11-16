@@ -25,6 +25,7 @@ use crate::session::RequestEffortUsage;
 use crate::session::session::Session;
 use crate::session::turn::build_prompt;
 use codex_features::Feature;
+use codex_model_provider_info::ModelProviderInfo;
 use codex_otel::STARTUP_PREWARM_AGE_AT_FIRST_TURN_METRIC;
 use codex_otel::STARTUP_PREWARM_DURATION_METRIC;
 use codex_otel::SessionTelemetry;
@@ -212,7 +213,14 @@ impl SessionStartupPrewarmHandle {
 
 impl Session {
     pub(crate) async fn schedule_startup_prewarm(self: &Arc<Self>, input: PrewarmInput) {
-        let websocket_connect_timeout = self.provider().await.websocket_connect_timeout();
+        let provider = match self.provider().await {
+            Ok(provider) => provider,
+            Err(error) => {
+                warn!("startup prewarm could not resolve the active inference profile: {error}");
+                return;
+            }
+        };
+        let websocket_connect_timeout = provider.websocket_connect_timeout();
         let mut state = self.state.lock().await;
         if state.shutting_down {
             return;
@@ -271,7 +279,8 @@ impl Session {
         .or_current();
         let startup_prewarm = tokio::spawn(
             async move {
-                let result = schedule_startup_prewarm_inner(startup_prewarm_session, input).await;
+                let result =
+                    schedule_startup_prewarm_inner(startup_prewarm_session, input, provider).await;
                 let status = if result.is_ok() { "ready" } else { "failed" };
                 session_telemetry.record_startup_phase(
                     "startup_prewarm_total",
@@ -343,10 +352,12 @@ fn has_file_image(item: &ResponseItem) -> bool {
 async fn schedule_startup_prewarm_inner(
     session: Arc<Session>,
     input: PrewarmInput,
+    scheduled_provider: ModelProviderInfo,
 ) -> CodexResult<ModelClientSession> {
     let prewarm_started_at = Instant::now();
     let mut client_session = session.services.model_client.new_session();
-    let websocket_ready = client_session.is_websocket_prewarmed().await;
+    let websocket_ready = client_session.uses_provider(&scheduled_provider)
+        && client_session.is_websocket_prewarmed().await;
     // Count the decision before preparation can fail; fresh clients also need prewarm.
     session.services.session_telemetry.counter(
         "codex.startup_prewarm.websocket_check",
@@ -382,6 +393,13 @@ async fn schedule_startup_prewarm_inner(
         prewarm_started_at.elapsed(),
         /*status*/ None,
     );
+    let model_client = session
+        .services
+        .model_client
+        .for_provider(Arc::clone(&startup_turn_context.provider));
+    if !client_session.uses_provider(startup_turn_context.provider.info()) {
+        client_session = model_client.new_session();
+    }
     let startup_cancellation_token = CancellationToken::new();
     let preconnect_model_info = Arc::clone(startup_turn_context.model_info());
     // Spawned subagents inherit the root's selection, with the same feature and model filtering
@@ -457,8 +475,12 @@ async fn schedule_startup_prewarm_inner(
             &handshake_metadata,
         ),
     )?;
-    // A 426 disables WebSockets for the session. Generation will prepare its own HTTP input.
-    if restoring && !session.services.model_client.responses_websocket_enabled() {
+    // The restored configuration may change providers after the speculative handshake.
+    // A 426 also leaves input preparation to the normal HTTP request.
+    if restoring
+        && (!client_session.uses_provider(step_context.turn.provider.info())
+            || !model_client.responses_websocket_enabled())
+    {
         return Ok(client_session);
     }
     let build_prompt_started_at = Instant::now();
@@ -519,7 +541,11 @@ async fn schedule_startup_prewarm_inner(
             &step_context.settings.model_info,
             &step_context.session_telemetry,
             session
-                .reasoning_effort_for_request(&step_context.settings, RequestEffortUsage::Sampling)
+                .reasoning_effort_for_request(
+                    &step_context.settings,
+                    step_context.turn.provider.info(),
+                    RequestEffortUsage::Sampling,
+                )
                 .await,
             step_context.settings.reasoning_summary,
             step_context.settings.service_tier.clone(),

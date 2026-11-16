@@ -888,6 +888,7 @@ async fn drain_to_completed(
                     reasoning_effort: sess
                         .reasoning_effort_for_request(
                             &turn_context.initial_settings,
+                            turn_context.provider.info(),
                             RequestEffortUsage::Compaction,
                         )
                         .await,

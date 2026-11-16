@@ -16,7 +16,7 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=6014d07e67b0606b):
+00:additional_tools/developer (3; hash=af06fc5b395f6321):
         - namespace/functions; hash=75ad026b30a02adf
           - custom/exec
           - function/wait
@@ -24,7 +24,7 @@ Settings:
           - function/request_user_input_async
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=a097b9364047b8bb
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=79a7ea0a4eb37991
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -188,7 +188,7 @@ Settings:
 ## Window 2 (after request 3: input diverged at item 02)
 Settings: same as window 1
 -- request 4 (turn) --
-00:additional_tools/developer (3; hash=6014d07e67b0606b):
+00:additional_tools/developer (3; hash=af06fc5b395f6321):
         - namespace/functions; hash=75ad026b30a02adf
           - custom/exec
           - function/wait
@@ -196,7 +196,7 @@ Settings: same as window 1
           - function/request_user_input_async
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=a097b9364047b8bb
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=79a7ea0a4eb37991
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

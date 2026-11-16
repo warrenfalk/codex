@@ -36,6 +36,7 @@ use codex_exec_server::CreateDirectoryOptions;
 use codex_exec_server::ExecServerRuntimeOptions;
 use codex_exec_server::ExecutorFileSystem;
 use codex_exec_server::RemoveOptions;
+use codex_extension_api::ExtensionDataInit;
 use codex_extension_api::ExtensionRegistry;
 use codex_extension_api::LoadInstructionsFuture;
 use codex_extension_api::UserInstructionsProvider;
@@ -433,6 +434,7 @@ pub struct TestCodexBuilder {
     thread_store: Option<Arc<dyn ThreadStore>>,
     agent_graph_store: Option<Arc<dyn AgentGraphStore>>,
     image_store: Arc<dyn AttachmentStore>,
+    thread_extension_init: ExtensionDataInit,
 }
 
 impl TestCodexBuilder {
@@ -618,6 +620,14 @@ impl TestCodexBuilder {
 
     pub fn with_code_mode_host_program(mut self, host_program: PathBuf) -> Self {
         self.code_mode_host_program = Some(host_program);
+        self
+    }
+
+    pub fn with_thread_extension<T>(mut self, value: T) -> Self
+    where
+        T: Send + Sync + 'static,
+    {
+        self.thread_extension_init.insert(value);
         self
     }
 
@@ -1013,6 +1023,7 @@ impl TestCodexBuilder {
                     history_mode: self.history_mode,
                     client_mcp_extensions: client_mcp_extensions(),
                     environments: environment_requests,
+                    thread_extension_init: std::mem::take(&mut self.thread_extension_init),
                     ..StartThreadOptions::new(config.clone())
                 }))
                 .await?
@@ -1618,6 +1629,7 @@ pub fn test_codex() -> TestCodexBuilder {
         thread_store: None,
         agent_graph_store: None,
         image_store: codex_core::passthrough_image_store(),
+        thread_extension_init: ExtensionDataInit::default(),
     }
 }
 
