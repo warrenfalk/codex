@@ -294,6 +294,7 @@ impl App {
                     /*server_version*/ None,
                 );
             }
+            self.chat_widget.show_disconnected_mode_footer();
             self.cancel_pending_key_chord();
             self.overlay = None;
             self.commit_animation = None;
@@ -705,6 +706,7 @@ impl App {
         }
         self.chat_widget.forget_inherited_quota_provider();
         self.chat_widget.statusline_disconnected = false;
+        self.chat_widget.show_connected_mode_footer();
         self.chat_widget.refresh_status_line();
         self.chat_widget.update_account_state(
             bootstrap.status_account_display,
