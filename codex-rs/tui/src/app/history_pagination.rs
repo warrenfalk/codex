@@ -225,6 +225,7 @@ impl App {
             user_items.iter().map(|(_, item)| (*item).clone()),
             visibility,
             Some(&self.config),
+            self.config.file_opener,
         );
         let persisted_user_cells = user_items
             .into_iter()
@@ -321,6 +322,7 @@ impl App {
                 items.iter().map(|(_, item)| item.clone()),
                 visibility,
                 Some(&self.config),
+                self.config.file_opener,
             )
         };
         for (range, turn_end) in completion::group_turn_items(&items, turns) {

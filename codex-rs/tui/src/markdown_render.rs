@@ -42,6 +42,7 @@
 //! retaining its usual modifiers and falling back when a scope has no foreground.
 //! Inline code and local file paths share the active syntax theme's raw-markup foreground.
 
+use crate::file_links::split_file_reference_segments;
 use crate::line_truncation::span_width;
 use crate::markdown_text_merge::DecodedTextMerge;
 use crate::render::highlight::current_syntax_theme;
@@ -55,11 +56,13 @@ use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::TerminalHyperlink;
 use crate::terminal_hyperlinks::markdown_destination;
 use crate::terminal_hyperlinks::remap_wrapped_line;
+use crate::terminal_hyperlinks::safe_hyperlink_destination;
 use crate::terminal_hyperlinks::source_span_width;
 use crate::terminal_hyperlinks::visible_lines;
 use crate::width::display_width;
 use crate::wrapping::RtOptions;
 use crate::wrapping::word_wrap_line;
+use codex_config::types::UriBasedFileOpener;
 use pulldown_cmark::Alignment;
 use pulldown_cmark::CodeBlockKind;
 use pulldown_cmark::CowStr;
@@ -100,9 +103,11 @@ pub(crate) use inline_directives::followup_labels;
 pub(crate) use list_spacing::ListSpacing;
 use list_spacing::UniformList;
 use local_links::is_local_path_like_link;
+use local_links::render_local_link_href;
 use local_links::render_local_link_target;
 pub(crate) use streaming::StreamingMarkdownRender;
 pub(crate) use streaming::render_streaming_markdown_lines_with_width_and_cwd;
+pub(crate) use streaming::render_streaming_markdown_lines_with_width_cwd_and_file_opener;
 #[cfg(test)]
 #[path = "markdown_render/list_spacing_tests.rs"]
 mod list_spacing_tests;
@@ -454,11 +459,28 @@ pub(crate) fn render_markdown_lines_with_width_and_cwd(
     width: Option<usize>,
     cwd: Option<&Path>,
 ) -> Vec<HyperlinkLine> {
-    render_markdown_lines_with_width_cwd_and_hidden_link_destinations(
+    render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations(
         input,
         width,
         cwd,
+        UriBasedFileOpener::None,
         &never_hide_link_destination,
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn render_markdown_lines_with_width_cwd_and_hidden_link_destinations(
+    input: &str,
+    width: Option<usize>,
+    cwd: Option<&Path>,
+    is_hidden_link_destination: &dyn Fn(&str) -> bool,
+) -> Vec<HyperlinkLine> {
+    render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations(
+        input,
+        width,
+        cwd,
+        UriBasedFileOpener::None,
+        is_hidden_link_destination,
     )
 }
 
@@ -466,16 +488,34 @@ fn never_hide_link_destination(_: &str) -> bool {
     false
 }
 
-pub(crate) fn render_markdown_lines_with_width_cwd_and_hidden_link_destinations(
+#[cfg(test)]
+pub(crate) fn render_markdown_lines_with_width_cwd_and_file_opener(
     input: &str,
     width: Option<usize>,
     cwd: Option<&Path>,
+    file_opener: UriBasedFileOpener,
+) -> Vec<HyperlinkLine> {
+    render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations(
+        input,
+        width,
+        cwd,
+        file_opener,
+        &never_hide_link_destination,
+    )
+}
+
+pub(crate) fn render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations(
+    input: &str,
+    width: Option<usize>,
+    cwd: Option<&Path>,
+    file_opener: UriBasedFileOpener,
     is_hidden_link_destination: &dyn Fn(&str) -> bool,
 ) -> Vec<HyperlinkLine> {
     render_markdown_lines_with_list_spacing(
         input,
         width,
         cwd,
+        file_opener,
         is_hidden_link_destination,
         ListSpacing::AfterMultiline,
     )
@@ -485,6 +525,7 @@ pub(crate) fn render_markdown_lines_with_list_spacing(
     input: &str,
     width: Option<usize>,
     cwd: Option<&Path>,
+    file_opener: UriBasedFileOpener,
     is_hidden_link_destination: &dyn Fn(&str) -> bool,
     list_spacing: ListSpacing,
 ) -> Vec<HyperlinkLine> {
@@ -497,7 +538,7 @@ pub(crate) fn render_markdown_lines_with_list_spacing(
         input,
         math.events(Parser::new_ext(&math.markdown, options).into_offset_iter()),
     ));
-    let mut w = Writer::new(input, width, cwd, is_hidden_link_destination);
+    let mut w = Writer::new(input, width, cwd, file_opener, is_hidden_link_destination);
     w.list_spacing = list_spacing;
     // Drop the consumed parser before the rendering state, including on unwind.
     let mut parser = parser;
@@ -519,6 +560,7 @@ struct LinkState {
     local_target_display: Option<String>,
     local_label_spans: Vec<Span<'static>>,
     local_label_inline: Vec<Vec<crate::markdown_copy::Inline>>,
+    href: Option<String>,
 }
 
 fn should_render_link_destination(dest_url: &str) -> bool {
@@ -560,6 +602,7 @@ struct Writer<'a, 'policy> {
     code_block_content: Range<usize>,
     wrap_width: Option<usize>,
     cwd: Option<PathBuf>,
+    file_opener: UriBasedFileOpener,
     is_hidden_link_destination: &'policy dyn Fn(&str) -> bool,
     line_ends_with_local_link_target: bool,
     pending_local_link_soft_break: bool,
@@ -578,6 +621,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         input: &'a str,
         wrap_width: Option<usize>,
         cwd: Option<&Path>,
+        file_opener: UriBasedFileOpener,
         is_hidden_link_destination: &'policy dyn Fn(&str) -> bool,
     ) -> Self {
         Self {
@@ -607,6 +651,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             code_block_content: 0..0,
             wrap_width,
             cwd: cwd.map(Path::to_path_buf),
+            file_opener,
             is_hidden_link_destination,
             line_ends_with_local_link_target: false,
             pending_local_link_soft_break: false,
@@ -986,9 +1031,8 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             if i > 0 {
                 self.push_line(Line::default());
             }
-            let content = line.to_string();
             let style = self.inline_styles.last().copied().unwrap_or_default();
-            self.push_text_spans(&content, style);
+            self.push_text_spans(line, style);
         }
         self.needs_newline = false;
     }
@@ -1008,8 +1052,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             self.push_line(Line::default());
             self.pending_marker_line = false;
         }
-        let span = Span::from(code.into_string()).style(self.styles.code);
-        self.push_span(span);
+        self.push_text_spans_with_options(
+            code.as_ref(),
+            self.styles.code,
+            /*annotate_web_urls*/ false,
+        );
     }
 
     fn html(&mut self, html: CowStr<'a>, inline: bool) {
@@ -1050,7 +1097,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 self.push_line(Line::default());
             }
             let style = self.inline_styles.last().copied().unwrap_or_default();
-            self.push_span(Span::styled(line.to_string(), style));
+            self.push_text_spans_with_options(line, style, /*annotate_web_urls*/ false);
         }
         self.needs_newline = !inline;
     }
@@ -1437,7 +1484,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             let mut annotated = HyperlinkLine::default();
             annotated.push_span(
                 span,
-                self.link.as_ref().map(|link| link.destination.as_str()),
+                self.link.as_ref().and_then(|link| link.href.as_deref()),
             );
             if let Some(link) = annotated.hyperlinks.last_mut() {
                 link.markdown_source = self.link.as_ref().map(|link| link.source);
@@ -1465,7 +1512,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             if i > 0 {
                 self.push_table_cell_hard_break();
             }
-            let annotated = self.annotate_text_span(line, style);
+            let annotated = self.annotate_text_span(line, style, /*annotate_web_urls*/ true);
             if let Some(table_state) = self.table_state.as_mut()
                 && let Some(cell) = table_state.current_cell.as_mut()
             {
@@ -2324,13 +2371,20 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         if style_label {
             self.push_inline_style(self.styles.link);
         }
+        let is_local = is_local_path_like_link(&dest_url);
+        let href = if is_local || sidebar_file_link(&dest_url).is_some() {
+            render_local_link_href(&dest_url, self.cwd.as_deref(), self.file_opener)
+                .and_then(|href| safe_hyperlink_destination(&href))
+        } else {
+            markdown_destination(&dest_url)
+        };
         let show_destination = !style_label && should_render_link_destination(&dest_url);
         self.link = Some(LinkState {
             source,
             show_destination,
             style_label,
             has_visible_label: false,
-            local_target_display: if !style_label && is_local_path_like_link(&dest_url) {
+            local_target_display: if !style_label && is_local {
                 Some(
                     render_local_link_target(&dest_url, self.cwd.as_deref())
                         .unwrap_or_else(|| dest_url.clone()),
@@ -2340,6 +2394,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             },
             local_label_spans: Vec::new(),
             local_label_inline: Vec::new(),
+            href,
             destination: dest_url,
         });
     }
@@ -2367,11 +2422,21 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 let span = Span::styled(link.destination.clone(), self.styles.link);
                 if self.in_table_cell() {
                     self.push_span_to_table_cell(" (".into());
-                    self.push_link_target(span, &link.destination, link.source);
+                    self.push_link_target(
+                        span,
+                        &link.destination,
+                        link.href.as_deref(),
+                        link.source,
+                    );
                     self.push_span_to_table_cell(")".into());
                 } else {
                     self.push_span(" (".into());
-                    self.push_link_target(span, &link.destination, link.source);
+                    self.push_link_target(
+                        span,
+                        &link.destination,
+                        link.href.as_deref(),
+                        link.source,
+                    );
                     self.push_span(")".into());
                 }
             } else if let Some(local_target_display) = link.local_target_display {
@@ -2400,7 +2465,12 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                         self.push_span_to_table_cell(" (".into());
                     }
                     self.copy_inline.push(crate::markdown_copy::Inline::Literal);
-                    self.push_link_target(span, &link.destination, link.source);
+                    self.push_link_target(
+                        span,
+                        &link.destination,
+                        link.href.as_deref(),
+                        link.source,
+                    );
                     self.copy_inline.pop();
                     if show_label {
                         self.push_span_to_table_cell(")".into());
@@ -2422,7 +2492,12 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                         self.push_span(" (".into());
                     }
                     self.copy_inline.push(crate::markdown_copy::Inline::Literal);
-                    self.push_link_target(span, &link.destination, link.source);
+                    self.push_link_target(
+                        span,
+                        &link.destination,
+                        link.href.as_deref(),
+                        link.source,
+                    );
                     self.copy_inline.pop();
                     if show_label {
                         self.push_span(")".into());
@@ -2443,20 +2518,27 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         let mut line = HyperlinkLine::new(Line::from(span));
         let mut link = TerminalHyperlink::document(0..width, path);
         link.markdown_source = self.link.as_ref().map(|link| link.source);
+        link.editor_destination = self.link.as_ref().and_then(|link| link.href.clone());
         line.hyperlinks.push(link);
         line
     }
 
-    fn push_link_target(&mut self, span: Span<'static>, destination: &str, source: usize) {
+    fn push_link_target(
+        &mut self,
+        span: Span<'static>,
+        destination: &str,
+        href: Option<&str>,
+        source: usize,
+    ) {
         let mut target = HyperlinkLine::default();
         if let Some(link) = sidebar_file_link(destination) {
             let width = span_width(&span);
             target.line.push_span(span);
-            target
-                .hyperlinks
-                .push(TerminalHyperlink::document(0..width, link));
+            let mut link = TerminalHyperlink::document(0..width, link);
+            link.editor_destination = href.map(str::to_owned);
+            target.hyperlinks.push(link);
         } else {
-            target.push_span(span, Some(destination));
+            target.push_span(span, href);
         }
         if let Some(link) = target.hyperlinks.last_mut() {
             link.markdown_source = Some(source);
@@ -2648,11 +2730,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         }
         if let Some(line) = self.current_line_content.as_mut() {
             self.copy_line.push(span.content.len(), &self.copy_inline);
-            if let Some(destination) = self
-                .link
-                .as_ref()
-                .and_then(|link| markdown_destination(&link.destination))
-            {
+            if let Some(destination) = self.link.as_ref().and_then(|link| link.href.clone()) {
                 // Inline code and HTML retain source columns until the transcript expands tabs.
                 let start = self.source_columns.measure(line, source_span_width);
                 let previous = line.hyperlinks.len();
@@ -2685,16 +2763,22 @@ impl<'a, 'policy> Writer<'a, 'policy> {
     }
 
     fn push_text_spans(&mut self, text: &str, style: Style) {
-        let annotated = self.annotate_text_span(text, style);
+        self.push_text_spans_with_options(text, style, /*annotate_web_urls*/ true);
+    }
+
+    fn push_text_spans_with_options(&mut self, text: &str, style: Style, annotate_web_urls: bool) {
+        let annotated = self.annotate_text_span(text, style, annotate_web_urls);
         self.push_annotated(annotated);
     }
 
-    fn annotate_text_span(&mut self, text: &str, style: Style) -> HyperlinkLine {
+    fn annotate_text_span(
+        &mut self,
+        text: &str,
+        style: Style,
+        annotate_web_urls: bool,
+    ) -> HyperlinkLine {
         let span = self.style_link_label(Span::styled(text.to_string(), style));
-        let destination = self
-            .link
-            .as_ref()
-            .and_then(|link| markdown_destination(&link.destination));
+        let destination = self.link.as_ref().and_then(|link| link.href.clone());
         if let Some(path) = self.label_document_path() {
             self.document_label_span(span, path)
         } else if let Some(destination) = destination {
@@ -2704,7 +2788,33 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 link.markdown_source = self.link.as_ref().map(|link| link.source);
             }
             annotated
-        } else if self.link.is_some() || self.in_code_block {
+        } else if self.link.is_some() {
+            HyperlinkLine::new(Line::from(span))
+        } else if self.file_opener != UriBasedFileOpener::None
+            && let Some(cwd) = self.cwd.as_deref()
+        {
+            let segments = split_file_reference_segments(text, cwd, self.file_opener);
+            if segments.iter().any(|segment| segment.href.is_some()) {
+                let mut annotated = HyperlinkLine::new(Line::default());
+                let mut columns = SpanColumns::default();
+                for segment in segments {
+                    let span = Span::styled(segment.text, style);
+                    if segment.href.is_none() && annotate_web_urls && !self.in_code_block {
+                        columns.append_annotated(
+                            &mut annotated,
+                            style_bare_web_urls(span, self.styles.link),
+                        );
+                    } else {
+                        annotated.push_span(span, segment.href.as_deref());
+                    }
+                }
+                annotated
+            } else if self.in_code_block || !annotate_web_urls {
+                HyperlinkLine::new(Line::from(span))
+            } else {
+                style_bare_web_urls(span, self.styles.link)
+            }
+        } else if self.in_code_block || !annotate_web_urls {
             HyperlinkLine::new(Line::from(span))
         } else {
             style_bare_web_urls(span, self.styles.link)
@@ -3003,6 +3113,7 @@ mod tests {
             "",
             /*wrap_width*/ Some(80),
             /*cwd*/ None,
+            /*file_opener*/ UriBasedFileOpener::None,
             &never_hide_link_destination,
         );
         let wrapped = writer.wrap_cell(&cell, /*width*/ 40);
@@ -3034,6 +3145,7 @@ mod tests {
             "",
             /*wrap_width*/ Some(80),
             /*cwd*/ None,
+            /*file_opener*/ UriBasedFileOpener::None,
             &never_hide_link_destination,
         );
         let lines = writer.render_table_row(

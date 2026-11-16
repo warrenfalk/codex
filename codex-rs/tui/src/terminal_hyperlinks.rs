@@ -48,6 +48,7 @@ pub(crate) struct TerminalHyperlink {
     pub(crate) columns: Range<usize>,
     pub(crate) destination: String,
     destination_kind: DestinationKind,
+    pub(crate) editor_destination: Option<String>,
     /// Byte offset of an explicit Markdown link, preserved through wrapping.
     pub(crate) markdown_source: Option<usize>,
 }
@@ -58,6 +59,7 @@ impl PartialEq for TerminalHyperlink {
         self.columns == other.columns
             && self.destination == other.destination
             && self.destination_kind == other.destination_kind
+            && self.editor_destination == other.editor_destination
     }
 }
 
@@ -68,6 +70,7 @@ impl std::fmt::Debug for TerminalHyperlink {
             .field("columns", &self.columns)
             .field("destination", &self.destination)
             .field("destination_kind", &self.destination_kind)
+            .field("editor_destination", &self.editor_destination)
             .finish()
     }
 }
@@ -148,6 +151,7 @@ impl TerminalHyperlink {
             columns,
             destination,
             destination_kind: DestinationKind::Web,
+            editor_destination: None,
             markdown_source: None,
         }
     }
@@ -190,6 +194,7 @@ impl TerminalHyperlink {
             columns,
             destination: url.into(),
             destination_kind: DestinationKind::TrustedFile,
+            editor_destination: None,
             markdown_source: None,
         })
     }
@@ -202,6 +207,7 @@ impl TerminalHyperlink {
             columns,
             destination: file.0.to_string(),
             destination_kind: DestinationKind::TrustedFile,
+            editor_destination: None,
             markdown_source: None,
         }
     }
@@ -211,6 +217,7 @@ impl TerminalHyperlink {
             columns,
             destination: id.to_string(),
             destination_kind: DestinationKind::Agent(id),
+            editor_destination: None,
             markdown_source: None,
         }
     }
@@ -227,6 +234,7 @@ impl TerminalHyperlink {
             columns,
             destination: link.path,
             destination_kind: DestinationKind::Document(link.location),
+            editor_destination: None,
             markdown_source: None,
         }
     }
@@ -251,6 +259,7 @@ impl TerminalHyperlink {
             columns,
             destination: self.destination.clone(),
             destination_kind: self.destination_kind,
+            editor_destination: self.editor_destination.clone(),
             markdown_source: self.markdown_source,
         }
     }
@@ -273,8 +282,12 @@ impl TerminalHyperlink {
 
     pub(crate) fn terminal_destination(&self) -> Option<String> {
         match self.destination_kind {
-            DestinationKind::Document(_) | DestinationKind::Agent(_) => None,
-            DestinationKind::Web => web_destination(&self.destination),
+            DestinationKind::Document(_) => self
+                .editor_destination
+                .as_deref()
+                .and_then(safe_hyperlink_destination),
+            DestinationKind::Agent(_) => None,
+            DestinationKind::Web => safe_hyperlink_destination(&self.destination),
             DestinationKind::TrustedFile => trusted_file_destination(&self.destination),
         }
     }
@@ -346,7 +359,9 @@ impl HyperlinkLine {
     }
 
     pub(crate) fn push_span(&mut self, span: Span<'static>, destination: Option<&str>) {
-        if let Some(destination) = destination.and_then(markdown_destination) {
+        if let Some(destination) = destination
+            .and_then(|url| markdown_destination(url).or_else(|| safe_hyperlink_destination(url)))
+        {
             self.push_linked_span(span, self.source_width(), destination);
         } else {
             self.source = None;
@@ -833,6 +848,23 @@ fn trusted_file_destination(destination: &str) -> Option<String> {
     (parsed.scheme() == "file" && parsed.to_file_path().is_ok()).then_some(safe_destination)
 }
 
+pub(crate) fn safe_hyperlink_destination(destination: &str) -> Option<String> {
+    let safe_destination = sanitized_destination(destination)?;
+    let parsed = Url::parse(&safe_destination).ok()?;
+    match parsed.scheme() {
+        "http" | "https" => {
+            parsed.host_str()?;
+        }
+        "vscode" | "vscode-insiders" | "windsurf" | "cursor" => {
+            if parsed.host_str() != Some("file") {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    Some(safe_destination)
+}
+
 fn sanitized_destination(destination: &str) -> Option<String> {
     if destination.len() > MAX_HYPERLINK_DESTINATION_BYTES {
         return None;
@@ -841,7 +873,7 @@ fn sanitized_destination(destination: &str) -> Option<String> {
 }
 
 pub(crate) fn osc8_hyperlink(destination: &str, text: &str) -> String {
-    let Some(safe_destination) = web_destination(destination) else {
+    let Some(safe_destination) = safe_hyperlink_destination(destination) else {
         return text.to_string();
     };
     format!("\x1b]8;;{safe_destination}\x07{text}\x1b]8;;\x07")
@@ -1070,7 +1102,7 @@ fn mark_matching_cells(
     destination: &str,
     matches: impl Fn(&ratatui::buffer::Cell) -> bool,
 ) {
-    if web_destination(destination).is_none() {
+    if safe_hyperlink_destination(destination).is_none() {
         return;
     }
     for position in area.positions() {
@@ -1098,9 +1130,11 @@ mod tests {
     use ratatui::style::Style;
 
     #[test]
-    fn only_web_destinations_receive_osc8() {
+    fn only_safe_destinations_receive_osc8() {
         assert!(osc8_hyperlink("https://example.com/a", "a").contains("\x1b]8;;"));
+        assert!(osc8_hyperlink("vscode://file/tmp/a.rs:1", "a").contains("\x1b]8;;"));
         assert_eq!(osc8_hyperlink("mailto:a@example.com", "a"), "a");
+        assert_eq!(osc8_hyperlink("vscode://settings", "a"), "a");
         assert_eq!(
             osc8_hyperlink("https://example.com/\u{7}safe", "a"),
             "\x1b]8;;https://example.com/safe\x07a\x1b]8;;\x07"

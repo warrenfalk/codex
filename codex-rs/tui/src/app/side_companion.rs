@@ -59,7 +59,10 @@ impl SideCompanion {
                 .can_scroll_without_refresh(&self.cells, /*live_key*/ None)
     }
 
-    pub(super) fn empty(cwd: PathBuf) -> Self {
+    pub(super) fn empty(
+        cwd: PathBuf,
+        file_opener: codex_config::types::UriBasedFileOpener,
+    ) -> Self {
         Self {
             display: CapturedSideDisplay {
                 rendered_completion_turn_ids: Default::default(),
@@ -71,6 +74,7 @@ impl SideCompanion {
                 work: None,
                 last_completed_agent_message: None,
                 cwd,
+                file_opener,
                 visualizations: None,
             },
             cells: Vec::new(),
@@ -318,6 +322,7 @@ impl SideCompanion {
             markdown.visible_markdown,
             source,
             cwd.as_path(),
+            self.display.file_opener,
             self.display.visualizations.clone(),
             questions,
         ));

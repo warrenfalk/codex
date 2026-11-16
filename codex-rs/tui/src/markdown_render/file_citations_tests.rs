@@ -1,16 +1,49 @@
 //! Citation rendering, literal Markdown boundaries, and filesystem-path compatibility.
 
 use crate::markdown::render_markdown_agent_with_links_and_cwd;
+use crate::markdown_render::FileLink;
+use crate::markdown_render::SourceLocation;
 use crate::markdown_render::render_markdown_lines_with_width_and_cwd;
+use crate::markdown_render::render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations;
+use crate::terminal_hyperlinks::ReaderLink;
+use codex_config::types::UriBasedFileOpener;
 use itertools::Itertools;
 use pretty_assertions::assert_eq;
 use std::path::Path;
 
+#[test]
+fn document_links_keep_the_configured_external_editor_target() {
+    let cwd = crate::test_support::test_path_buf("/workspace");
+    let lines = render_markdown_lines_with_width_cwd_file_opener_and_hidden_link_destinations(
+        "[implementation](./src/lib.rs#L7C3)",
+        /*width*/ None,
+        Some(&cwd),
+        UriBasedFileOpener::VsCode,
+        &|_| true,
+    );
+    let link = &lines[0].hyperlinks[0];
+    assert_eq!(
+        link.reader_destination(/*documents*/ true),
+        Some(ReaderLink::Document(FileLink {
+            path: "./src/lib.rs".to_string(),
+            location: Some(SourceLocation { line: 7, column: 3 }),
+        }))
+    );
+    let external = link.terminal_destination().expect("editor hyperlink");
+    assert!(external.starts_with("vscode://file/"));
+    assert!(external.ends_with("/src/lib.rs:7:3"));
+}
+
 fn rendered_text(markdown: &str, cwd: Option<&Path>) -> String {
-    render_markdown_agent_with_links_and_cwd(markdown, /*width*/ None, cwd)
-        .into_iter()
-        .map(|line| line.line.to_string())
-        .join("\n")
+    render_markdown_agent_with_links_and_cwd(
+        markdown,
+        /*width*/ None,
+        cwd,
+        UriBasedFileOpener::None,
+    )
+    .into_iter()
+    .map(|line| line.line.to_string())
+    .join("\n")
 }
 
 #[test]
