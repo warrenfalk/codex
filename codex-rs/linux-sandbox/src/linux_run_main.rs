@@ -196,6 +196,8 @@ pub fn run_main() -> ! {
         network_sandbox_policy,
     } = resolve_permission_profile(permission_profile).unwrap_or_else(|err| panic!("{err}"));
     ensure_legacy_landlock_mode_supports_policy(use_legacy_landlock, &file_system_sandbox_policy);
+    let inherit_pid_namespace =
+        inherit_pid_namespace || !permission_profile.pid_namespace().is_isolated();
 
     // Inner stage: apply seccomp/no_new_privs after bubblewrap has already
     // established the filesystem view.

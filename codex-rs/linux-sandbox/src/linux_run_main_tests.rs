@@ -233,6 +233,36 @@ fn proxy_only_mode_takes_precedence_over_full_network_policy() {
 }
 
 #[test]
+fn host_pid_namespace_preserves_other_bubblewrap_flags() {
+    for policy in [
+        read_only_file_system_policy(),
+        FileSystemSandboxPolicy::unrestricted(),
+    ] {
+        for network_mode in [BwrapNetworkMode::Isolated, BwrapNetworkMode::ProxyOnly] {
+            let args = |inherit_pid_namespace| {
+                build_bwrap_argv(
+                    vec!["/bin/true".to_string()],
+                    &policy,
+                    Path::new("/"),
+                    Path::new("/"),
+                    BwrapOptions {
+                        inherit_pid_namespace,
+                        mount_proc: false,
+                        network_mode,
+                        ..Default::default()
+                    },
+                )
+                .expect("build bubblewrap arguments")
+                .args
+            };
+            let mut expected = args(/*inherit_pid_namespace*/ false);
+            expected.retain(|arg| arg != "--unshare-pid");
+            assert_eq!(args(/*inherit_pid_namespace*/ true), expected);
+        }
+    }
+}
+
+#[test]
 fn split_only_filesystem_policy_requires_direct_runtime_enforcement() {
     let temp_dir = tempfile::TempDir::new().expect("tempdir");
     let docs = temp_dir.path().join("docs");

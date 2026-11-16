@@ -543,6 +543,7 @@ fn file_backed_image_generation_is_retained_as_a_reference() -> color_eyre::Resu
 
 #[tokio::test]
 async fn task_management_tools_use_existing_app_server_operations() -> color_eyre::Result<()> {
+    Box::pin(async {
     let (codex_home, server, source, target) = test_server(json!({}), /*older_messages*/ 0).await?;
 
     let listed = response_json(call_tool(&server, &source, "list_threads", json!({})).await);
@@ -718,10 +719,13 @@ async fn task_management_tools_use_existing_app_server_operations() -> color_eyr
 
     server.shutdown().await?;
     Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
 async fn wait_threads_preserves_snapshots_and_rejects_self_wait() -> color_eyre::Result<()> {
+    Box::pin(async {
     let (_codex_home, server, source, target) =
         test_server(json!({}), /*older_messages*/ 0).await?;
 
@@ -811,10 +815,13 @@ async fn wait_threads_preserves_snapshots_and_rejects_self_wait() -> color_eyre:
 
     server.shutdown().await?;
     Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
 async fn task_creation_and_followup_start_background_turns() -> color_eyre::Result<()> {
+    Box::pin(async {
     let (codex_home, mut server, source, target) =
         test_server(json!({}), /*older_messages*/ 0).await?;
 
@@ -944,4 +951,6 @@ async fn task_creation_and_followup_start_background_turns() -> color_eyre::Resu
 
     server.shutdown().await?;
     Ok(())
+    })
+    .await
 }

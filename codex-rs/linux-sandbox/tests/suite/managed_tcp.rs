@@ -1,6 +1,7 @@
 //! Exercise native name resolution and ordinary TCP through the two-stage Linux launcher.
 
 use super::*;
+use codex_protocol::PidNamespace;
 use codex_utils_cargo_bin::runfiles;
 use pretty_assertions::assert_eq;
 use socks5_protocol::CommandRequest;
@@ -45,12 +46,14 @@ async fn transparent_tcp_rejects_incompatible_options_and_untrusted_proxy_ports(
     }
 }
 
-#[test_case::test_case(&[], false; "isolated")]
-#[test_case::test_case(&["--inherit-pid-namespace"], false; "inherited")]
-#[test_case::test_case(&["--inherit-pid-namespace"], true; "inherited_relay_failure")]
+#[test_case::test_case(&[], PidNamespace::Isolated, false; "isolated")]
+#[test_case::test_case(&["--inherit-pid-namespace"], PidNamespace::Isolated, false; "inherited")]
+#[test_case::test_case(&["--inherit-pid-namespace"], PidNamespace::Isolated, true; "inherited_relay_failure")]
+#[test_case::test_case(&[], PidNamespace::Host, false; "profile_host_namespace")]
 #[tokio::test]
 async fn managed_tcp_native_client_uses_attributed_socks_and_preserves_restrictions(
     pid_options: &[&str],
+    profile_pid_namespace: PidNamespace,
     kill_relay: bool,
 ) {
     // Container device policies can expose the node but deny opening it.
@@ -104,7 +107,7 @@ async fn managed_tcp_native_client_uses_attributed_socks_and_preserves_restricti
         PROXY_ATTRIBUTION_TOKEN_ENV_KEY.into(),
         "native-client".into(),
     );
-    if !pid_options.is_empty() {
+    if !pid_options.is_empty() || !profile_pid_namespace.is_isolated() {
         let pid_namespace = std::fs::read_link("/proc/self/ns/pid").unwrap();
         env.insert(
             "CODEX_TEST_PID_NAMESPACE".into(),
@@ -215,7 +218,7 @@ PY
             &host_port,
             read_only.path().to_str().unwrap(),
         ],
-        &PermissionProfile::read_only(),
+        &PermissionProfile::read_only().with_pid_namespace(profile_pid_namespace),
         Some(&format!(r#"{{"loopbackPorts":[{}]}}"#, proxy_addr.port())),
         env,
         &options,

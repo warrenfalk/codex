@@ -43,6 +43,7 @@ pub(crate) fn exec_bwrap(
     preserved_files: Vec<File>,
     transparent_tcp: bool,
 ) -> ! {
+    // The filtered reaper can be PID 1 only when bubblewrap creates a namespace.
     if argv
         .iter()
         .take_while(|arg| arg.as_str() != "--")
