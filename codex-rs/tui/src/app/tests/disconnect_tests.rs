@@ -120,6 +120,7 @@ async fn lost_mutation_reply_preserves_work_without_resubmitting() -> Result<()>
     assert!(!app.chat_widget.maybe_send_next_queued_input());
     app.handle_event(&mut tui, &mut session, AppEvent::NewSession { name: None })
         .await?;
+    assert!(app.pending_session_transition.is_none());
     assert_eq!(app.current_displayed_thread_id(), Some(id));
     while let Ok(event) = events.try_recv() {
         app.handle_event(&mut tui, &mut session, event).await?;
