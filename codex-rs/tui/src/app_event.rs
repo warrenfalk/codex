@@ -93,6 +93,13 @@ pub(crate) enum AgentsOverviewAction {
     Delete,
 }
 
+/// What the TUI does after successfully archiving the current chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArchiveMode {
+    NewChat,
+    Exit,
+}
+
 /// Whether a managed checkout starts fresh or preserves the current conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ManagedWorktreeMode {
@@ -859,13 +866,8 @@ pub(crate) enum AppEvent {
     /// Attach a conversation through the registered backend that owns it.
     ResumeBackendSession(crate::resume_picker::SessionTarget),
 
-    /// Archive the current active main thread and return to the command center.
-    ArchiveCurrentThread,
-    ArchiveFinished {
-        backend_id: crate::backend_id::BackendId,
-        thread_id: ThreadId,
-        result: Result<(), String>,
-    },
+    /// Archive the current session, then start a fresh chat or exit.
+    ArchiveCurrentThread(ArchiveMode),
 
     /// Permanently delete the current active main thread and return to the command center.
     DeleteCurrentThread,

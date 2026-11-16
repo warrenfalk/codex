@@ -385,25 +385,6 @@ fn thread_links_navigate_and_missing_threads_preserve_the_draft() -> Result<()> 
         let mut tui = crate::tui::test_support::make_test_tui()?;
         while events.try_recv().is_ok() {}
 
-        if scenario == "cloud child" {
-            app.chat_widget.apply_external_edit("keep my draft".into());
-            app.agents_overview.pending_archives.insert(
-                root,
-                tokio::sync::oneshot::channel().1,
-            );
-            Box::pin(thread_links::open_thread_link(&mut app, &mut tui, &mut app_server, target)).await?;
-            assert_eq!(
-                (
-                    app.primary_thread_id,
-                    app.active_thread_id,
-                    app.chat_widget.composer_text_with_pending(),
-                ),
-                (None, None, "keep my draft".to_string()),
-            );
-            app.agents_overview.pending_archives.remove(&root);
-            while events.try_recv().is_ok() {}
-        }
-
         app.open_url_in_browser(format!("codex://threads/{target}"));
         let event = events.try_recv()?;
         assert_matches!(&event, AppEvent::OpenThreadLink { thread_id } if *thread_id == target);

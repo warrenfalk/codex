@@ -223,19 +223,11 @@ async fn daemon_disconnect_exit_summary_includes_reconnect_and_stop_instructions
     let thread_id = prepare_running_local_daemon(&mut app)?;
     app.keymap.agents.stop = vec![crate::key_hint::plain(KeyCode::F(10))];
     let mut exit_info = app.exit_info(ExitReason::UserRequested);
-    let (rejected, outcome) = tokio::sync::oneshot::channel();
-    app.agents_overview
-        .pending_archives
-        .insert(thread_id, outcome);
-    rejected.send(Err("permission denied".to_string())).unwrap();
     let pending_id = ThreadId::new();
-    let (_pending, outcome) = tokio::sync::oneshot::channel();
-    app.agents_overview
-        .pending_archives
-        .insert(pending_id, outcome);
-    exit_info.archive_warnings = app
-        .finish_pending_archives(tokio::time::Instant::now())
-        .await;
+    exit_info.archive_warnings = vec![
+        format!("Archive of thread {pending_id} was not confirmed."),
+        format!("Failed to archive thread {thread_id}: permission denied"),
+    ];
     exit_info.token_usage = TokenUsage {
         input_tokens: 10,
         output_tokens: 2,
