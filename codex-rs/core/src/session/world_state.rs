@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::session::Session;
 use super::step_context::StepContext;
 use super::turn_context::TurnContext;
+use super::turn_context::TurnEnvironment;
 use crate::agent::host::AgentRuntimeServices;
 use crate::agent::host::AgentSessionReader;
 use crate::connectors;
@@ -298,8 +299,24 @@ impl Session {
                     .map(FileSystemSandboxContext::policy_context);
                 let permission_profile = environment.map_or_else(
                     || turn_context.permission_profile_for_environments(&step_context.environments),
-                    super::turn_context::TurnEnvironment::permission_profile_with_workspace_roots,
+                    TurnEnvironment::permission_profile_with_workspace_roots,
                 );
+                let active_profile = environment.map_or_else(
+                    || turn_context.config.permissions.active_permission_profile(),
+                    TurnEnvironment::active_permission_profile,
+                );
+                let description_approval_context = active_profile
+                    .as_ref()
+                    .and_then(|profile| {
+                        turn_context
+                            .config
+                            .permissions
+                            .profile_instructions
+                            .get(&profile.id)
+                    })
+                    .map_or(approval_context, |instructions| {
+                        approval_context.with_profile_instructions(instructions)
+                    });
                 #[allow(deprecated)]
                 let cwd = environment
                     .and_then(|environment| environment.cwd().to_abs_path().ok())
@@ -314,7 +331,7 @@ impl Session {
                     PermissionDescription::new(
                         &permission_profile,
                         settings.approval_policy(),
-                        approval_context,
+                        description_approval_context,
                         exec_policy.as_ref(),
                         &cwd,
                         paths.as_ref(),
