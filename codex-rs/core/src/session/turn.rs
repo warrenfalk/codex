@@ -65,6 +65,7 @@ use crate::stream_events_utils::mark_thread_memory_mode_polluted_if_external_con
 use crate::stream_events_utils::raw_assistant_output_text_from_item;
 use crate::stream_events_utils::record_completed_response_item_with_finalized_facts;
 use crate::tasks::emit_compact_metric;
+use crate::thread_title;
 use crate::tools::ToolRouter;
 use crate::tools::context::SharedTurnDiffTracker;
 use crate::tools::parallel::ToolCallRuntime;
@@ -1221,6 +1222,10 @@ pub(crate) async fn run_hooks_and_record_inputs(
     if let Some(error) = input_error {
         sess.conversation.stop_for_history_recovery().await;
         return Err(CodexErr::Io(error));
+    }
+    if accepted_user_input {
+        thread_title::maybe_start_initial_thread_title(Arc::clone(sess), Arc::clone(turn_context))
+            .await;
     }
     Ok(blocked_input && !accepted_user_input)
 }
@@ -2612,6 +2617,7 @@ pub(super) fn realtime_text_for_event(msg: &EventMsg) -> Option<RealtimeEventTex
         | EventMsg::SafetyBuffering(_)
         | EventMsg::ContextCompacted(_)
         | EventMsg::ThreadRolledBack(_)
+        | EventMsg::ThreadNameUpdated(_)
         | EventMsg::TurnStarted(_)
         | EventMsg::ThreadSettingsApplied(_)
         | EventMsg::TurnComplete(_)
