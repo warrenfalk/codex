@@ -4,6 +4,7 @@
 //! picker entries, and the fast-switch keyboard shortcuts. Higher-level coordination, such as
 //! deciding which thread becomes active or when a thread closes, stays in [`crate::app::App`].
 
+use crate::history_cell::HistoryVisibilityKind;
 use crate::history_cell::LabeledToolCell;
 use crate::history_cell::WebHyperlinkHistoryCell;
 use crate::style::accent_color;
@@ -483,7 +484,7 @@ fn collab_event(title: HyperlinkLine, details: Vec<HyperlinkLine>) -> WebHyperli
     if !details.is_empty() {
         lines.extend(prefix_hyperlink_lines(details, "  └ ".dim(), "    ".into()));
     }
-    WebHyperlinkHistoryCell::new_hyperlink_lines(lines)
+    WebHyperlinkHistoryCell::new_hyperlink_lines(lines, HistoryVisibilityKind::Noise)
 }
 
 fn title_text(title: impl Into<String>) -> HyperlinkLine {
