@@ -28,14 +28,15 @@ def main() -> int:
             input=requirements,
             check=True,
         )
-        tool = args.tool
-        if tool == "ruff":
+        tool = [args.tool]
+        if args.tool == "ruff":
             # Fail if the locked Ruff executable is missing from the environment.
-            tool = str(
-                Path(venv) / ("Scripts/ruff.exe" if os.name == "nt" else "bin/ruff")
-            )
+            executable = "Scripts/ruff.exe" if os.name == "nt" else "bin/ruff"
+            tool = [str(Path(venv) / executable)]
+            if wrapper := os.environ.get("CODEX_RUFF_WRAPPER"):
+                tool.insert(0, wrapper)
         return subprocess.call(
-            [*uv, "run", "--no-sync", "--active", "--", tool, *args.tool_args],
+            [*uv, "run", "--no-sync", "--active", "--", *tool, *args.tool_args],
             env={**os.environ, "VIRTUAL_ENV": venv},
         )
 
