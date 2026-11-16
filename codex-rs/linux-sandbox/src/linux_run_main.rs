@@ -4,7 +4,9 @@ use std::fmt;
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
+use std::io::PipeWriter;
 use std::io::Read;
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::fd::FromRawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -12,6 +14,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicI32;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use crate::bwrap::BwrapNetworkMode;
@@ -29,6 +32,7 @@ use crate::proxy_routing::prepare_host_proxy_route_spec;
 use crate::proxy_routing::start_host_proxy_bridges;
 use crate::seccomp::ProxyRouting;
 use crate::seccomp::apply_sandbox_policies_to_current_thread;
+use crate::synthetic_mount_cleanup::SyntheticMountCleanupGuard;
 use codex_network_proxy::ManagedNetworkSandboxContext;
 use codex_protocol::error::Result as CodexResult;
 use codex_protocol::models::PermissionProfile;
@@ -42,17 +46,24 @@ use codex_sandboxing::linux::CODEX_LINUX_SANDBOX_ARG0;
 
 static BWRAP_CHILD_PID: AtomicI32 = AtomicI32::new(0);
 static PENDING_FORWARDED_SIGNAL: AtomicI32 = AtomicI32::new(0);
+static SYNTHETIC_MOUNT_MARKER_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const FORWARDED_SIGNALS: &[libc::c_int] =
     &[libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
 const SYNTHETIC_MOUNT_MARKER_SYNTHETIC: &[u8] = b"synthetic\n";
 const SYNTHETIC_MOUNT_MARKER_EXISTING: &[u8] = b"existing\n";
 
-#[derive(Debug)]
-struct SyntheticMountTargetRegistration {
+#[derive(Clone, Debug)]
+pub(crate) struct SyntheticMountTargetRegistration {
     target: crate::bwrap::SyntheticMountTarget,
     marker_file: PathBuf,
     marker_dir: PathBuf,
+}
+
+#[derive(Default)]
+struct SyntheticMountMarkerDirScan {
+    matching_marker: bool,
+    active_process: bool,
 }
 
 #[derive(Debug, Parser)]
@@ -683,7 +694,12 @@ fn start_bwrap_supervisors(
             // Bridge threads inherit the blocked signals. The supervising thread
             // receives cancellation and forwards it to the child.
             start_host_proxy_bridges(proxy_bridges);
-            supervise_child(child_pid, &setup_signal_mask, || {});
+            supervise_child(
+                child_pid,
+                &setup_signal_mask,
+                /*exec_start*/ None,
+                || {},
+            );
         }
         bwrap_args.preserved_files.extend(
             proxy_bridges
@@ -693,12 +709,28 @@ fn start_bwrap_supervisors(
     }
 
     if !registrations.is_empty() {
+        // Hold bubblewrap before it creates mount points until cleanup can outlive this process.
+        let (mut exec_ready, exec_start) = std::io::pipe()
+            .unwrap_or_else(|err| panic!("failed to create bubblewrap exec start pipe: {err}"));
         let child_pid = fork_supervised_child();
         if child_pid > 0 {
             drop(bwrap_args.preserved_files);
-            supervise_child(child_pid, &setup_signal_mask, || {
+            drop(exec_ready);
+            let guard = SyntheticMountCleanupGuard::spawn(
+                child_pid,
+                &registrations,
+                &[exec_start.as_raw_fd()],
+            );
+            supervise_child(child_pid, &setup_signal_mask, Some(exec_start), || {
                 cleanup_synthetic_mount_targets(&registrations);
+                if let Some(guard) = guard {
+                    guard.disarm();
+                }
             });
+        }
+        drop(exec_start);
+        if exec_ready.read_exact(&mut [0_u8; 1]).is_err() {
+            std::process::exit(1);
         }
     }
     setup_signal_mask.restore();
@@ -727,9 +759,13 @@ fn fork_supervised_child() -> libc::pid_t {
 fn supervise_child(
     pid: libc::pid_t,
     setup_signal_mask: &ForwardedSignalMask,
+    exec_start: Option<PipeWriter>,
     cleanup: impl FnOnce(),
 ) -> ! {
     let signal_forwarders = install_bwrap_signal_forwarders(pid);
+    if let Some(mut exec_start) = exec_start {
+        let _ = exec_start.write_all(&[0]);
+    }
     setup_signal_mask.restore();
     let (_, status) = wait_for_child(pid);
     let cleanup_signal_mask = ForwardedSignalMask::block();
@@ -895,7 +931,7 @@ fn register_synthetic_mount_targets(
                     )
                 });
                 let target = if target.preserves_pre_existing_path()
-                    && synthetic_mount_marker_dir_has_active_synthetic_owner(&marker_dir)
+                    && synthetic_mount_marker_dir_has_synthetic_owner(&marker_dir)
                 {
                     match target.kind() {
                         crate::bwrap::SyntheticMountTargetKind::EmptyFile => {
@@ -910,7 +946,10 @@ fn register_synthetic_mount_targets(
                 } else {
                     target.clone()
                 };
-                let marker_file = marker_dir.join(std::process::id().to_string());
+                let marker_sequence =
+                    SYNTHETIC_MOUNT_MARKER_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                let marker_file =
+                    marker_dir.join(format!("{}-{marker_sequence}", std::process::id()));
                 fs::write(&marker_file, synthetic_mount_marker_contents(&target)).unwrap_or_else(
                     |err| {
                         panic!(
@@ -937,35 +976,39 @@ fn synthetic_mount_marker_contents(target: &crate::bwrap::SyntheticMountTarget) 
     }
 }
 
-fn synthetic_mount_marker_dir_has_active_synthetic_owner(marker_dir: &Path) -> bool {
-    synthetic_mount_marker_dir_has_active_process_matching(marker_dir, |path| {
-        match fs::read(path) {
-            Ok(contents) => contents == SYNTHETIC_MOUNT_MARKER_SYNTHETIC,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
-            Err(err) => panic!(
-                "failed to read synthetic bubblewrap mount marker {}: {err}",
-                path.display()
-            ),
-        }
+fn synthetic_mount_marker_dir_has_synthetic_owner(marker_dir: &Path) -> bool {
+    scan_synthetic_mount_marker_dir(marker_dir, None, |path| match fs::read(path) {
+        Ok(contents) => contents == SYNTHETIC_MOUNT_MARKER_SYNTHETIC,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => panic!(
+            "failed to read synthetic bubblewrap mount marker {}: {err}",
+            path.display()
+        ),
     })
+    .matching_marker
 }
 
-fn synthetic_mount_marker_dir_has_active_process(marker_dir: &Path) -> bool {
-    synthetic_mount_marker_dir_has_active_process_matching(marker_dir, |_| true)
-}
-
-fn synthetic_mount_marker_dir_has_active_process_matching(
+fn synthetic_mount_marker_dir_has_other_active_process(
     marker_dir: &Path,
-    matches_marker: impl Fn(&Path) -> bool,
+    own_marker: &Path,
 ) -> bool {
+    scan_synthetic_mount_marker_dir(marker_dir, Some(own_marker), |_| false).active_process
+}
+
+fn scan_synthetic_mount_marker_dir(
+    marker_dir: &Path,
+    ignored_marker: Option<&Path>,
+    matches_marker: impl Fn(&Path) -> bool,
+) -> SyntheticMountMarkerDirScan {
     let entries = match fs::read_dir(marker_dir) {
         Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Default::default(),
         Err(err) => panic!(
             "failed to read synthetic bubblewrap mount marker directory {}: {err}",
             marker_dir.display()
         ),
     };
+    let mut scan = SyntheticMountMarkerDirScan::default();
     for entry in entries {
         let entry = entry.unwrap_or_else(|err| {
             panic!(
@@ -974,13 +1017,22 @@ fn synthetic_mount_marker_dir_has_active_process_matching(
             )
         });
         let path = entry.path();
+        if ignored_marker.is_some_and(|ignored_marker| ignored_marker == path) {
+            continue;
+        }
         let Some(pid) = path
             .file_name()
             .and_then(|name| name.to_str())
-            .and_then(|name| name.parse::<libc::pid_t>().ok())
+            .and_then(|name| {
+                name.split_once('-')
+                    .map_or(name, |(pid, _)| pid)
+                    .parse()
+                    .ok()
+            })
         else {
             continue;
         };
+        scan.matching_marker |= matches_marker(&path);
         if !process_is_active(pid) {
             match fs::remove_file(&path) {
                 Ok(()) => {}
@@ -992,32 +1044,31 @@ fn synthetic_mount_marker_dir_has_active_process_matching(
             }
             continue;
         }
-        let matches_marker = matches_marker(&path);
-        if matches_marker {
-            return true;
-        }
+        scan.active_process = true;
     }
-    false
+    scan
 }
 
-fn cleanup_synthetic_mount_targets(targets: &[SyntheticMountTargetRegistration]) {
+pub(crate) fn cleanup_synthetic_mount_targets(targets: &[SyntheticMountTargetRegistration]) {
     with_synthetic_mount_registry_lock(|| {
         for target in targets.iter().rev() {
-            match fs::remove_file(&target.marker_file) {
-                Ok(()) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            match fs::symlink_metadata(&target.marker_file) {
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(err) => panic!(
-                    "failed to unregister synthetic bubblewrap mount target {}: {err}",
-                    target.target.path().display()
+                    "failed to inspect synthetic bubblewrap mount registration {}: {err}",
+                    target.marker_file.display()
                 ),
             }
-        }
-
-        for target in targets.iter().rev() {
-            if synthetic_mount_marker_dir_has_active_process(&target.marker_dir) {
+            if synthetic_mount_marker_dir_has_other_active_process(
+                &target.marker_dir,
+                &target.marker_file,
+            ) {
+                remove_synthetic_mount_marker(target);
                 continue;
             }
             remove_synthetic_mount_target(&target.target);
+            remove_synthetic_mount_marker(target);
             match fs::remove_dir(&target.marker_dir) {
                 Ok(()) => {}
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -1029,6 +1080,17 @@ fn cleanup_synthetic_mount_targets(targets: &[SyntheticMountTargetRegistration])
             }
         }
     });
+}
+
+fn remove_synthetic_mount_marker(target: &SyntheticMountTargetRegistration) {
+    match fs::remove_file(&target.marker_file) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => panic!(
+            "failed to unregister synthetic bubblewrap mount target {}: {err}",
+            target.target.path().display()
+        ),
+    }
 }
 
 fn remove_synthetic_mount_target(target: &crate::bwrap::SyntheticMountTarget) {
@@ -1065,13 +1127,24 @@ fn remove_synthetic_mount_target(target: &crate::bwrap::SyntheticMountTarget) {
     }
 }
 
-fn process_is_active(pid: libc::pid_t) -> bool {
+pub(crate) fn process_is_active(pid: libc::pid_t) -> bool {
     let result = unsafe { libc::kill(pid, 0) };
-    if result == 0 {
-        return true;
+    if result != 0 {
+        let err = std::io::Error::last_os_error();
+        return !matches!(err.raw_os_error(), Some(libc::ESRCH));
     }
-    let err = std::io::Error::last_os_error();
-    !matches!(err.raw_os_error(), Some(libc::ESRCH))
+
+    let proc_root = Path::new("/proc");
+    match fs::read_to_string(proc_root.join(format!("{pid}/stat"))) {
+        Ok(status) => !matches!(
+            status
+                .rsplit_once(") ")
+                .and_then(|(_, fields)| fields.chars().next()),
+            Some('Z')
+        ),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => !proc_root.is_dir(),
+        Err(_) => true,
+    }
 }
 
 fn with_synthetic_mount_registry_lock<T>(f: impl FnOnce() -> T) -> T {
