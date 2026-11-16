@@ -277,6 +277,16 @@ pub enum PromptCacheTtl {
     TwelveHours,
 }
 
+/// Host capability policy for a newly started turn.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TurnExecutionMode {
+    /// Run a regular turn with the configured tools and lifecycle integrations.
+    #[default]
+    Normal,
+    /// Restrict the turn to model sampling without host-side capabilities.
+    ModelOnly,
+}
+
 /// Options for the new-turn branch of a submission.
 ///
 /// Core only records these options when input starts a turn. When input steers,
@@ -310,6 +320,8 @@ pub struct TurnStartOptions {
     /// Client attribution copied when spawning a child. Applied only to its initial
     /// turn; later parent updates do not change this snapshot.
     pub inherited_client_metadata: HashMap<String, String>,
+    /// Host capability policy for this new turn.
+    pub execution_mode: TurnExecutionMode,
 }
 
 /// What Core did with input submitted through `start_or_steer_turn`.

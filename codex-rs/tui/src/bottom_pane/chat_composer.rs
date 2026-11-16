@@ -73,6 +73,8 @@
 //! Confirmed pastes, completions, clears, and external-editor edits are individual changes.
 //! History recall establishes a new baseline, and canceling a search restores its saved draft
 //! and edit history. Vim commands and insert sessions keep their own edit boundaries.
+//! Prompt rewrites capture the flushed draft and allow caret movement while the content is
+//! unchanged. A successful rewrite is one complete-draft undo unit.
 //!
 //! # Completion and Popup Dismissal
 //!
@@ -448,6 +450,7 @@ pub(crate) use mouse::ClipboardPasteTarget;
 mod passive_hints;
 mod paste_input;
 mod popup_state;
+mod prompt_rewrite;
 mod reconnect;
 pub(crate) use reconnect::RestrictedInputMode;
 mod edit_history;
@@ -773,6 +776,17 @@ pub(crate) struct ComposerDraftSnapshot {
     pub(crate) startup_local_history: Vec<HistoryEntry>,
     pub(crate) last_composer_activity_at: Option<Instant>,
     pub(crate) sparkle_draft: sparkle::SparkleDraft,
+}
+
+impl ComposerDraftSnapshot {
+    fn has_same_content(&self, other: &Self) -> bool {
+        self.text == other.text
+            && self.text_elements == other.text_elements
+            && self.local_images == other.local_images
+            && self.remote_image_urls == other.remote_image_urls
+            && self.mention_bindings == other.mention_bindings
+            && self.pending_pastes == other.pending_pastes
+    }
 }
 
 /// Builds the one-line warning for bare drafts that look like omitted slash commands.

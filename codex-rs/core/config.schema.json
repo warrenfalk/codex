@@ -5611,6 +5611,7 @@
               "history_search_previous": null,
               "queue": null,
               "redo": null,
+              "rewrite_prompt": null,
               "submit": null,
               "toggle_shortcuts": null,
               "undo": null
@@ -6292,6 +6293,14 @@
           ],
           "description": "Redo an undone composer edit."
         },
+        "rewrite_prompt": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KeybindingsSpec"
+            }
+          ],
+          "description": "Rewrite the current composer draft for clarity and concision."
+        },
         "submit": {
           "allOf": [
             {
@@ -6877,6 +6886,7 @@
             "history_search_previous": null,
             "queue": null,
             "redo": null,
+            "rewrite_prompt": null,
             "submit": null,
             "toggle_shortcuts": null,
             "undo": null
