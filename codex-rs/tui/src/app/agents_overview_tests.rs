@@ -1,5 +1,7 @@
 #[path = "agents_overview_discovery_tests.rs"]
 mod discovery;
+#[path = "agents_overview_unread_tests.rs"]
+mod unread;
 
 use crate::app::app_server_requests::BufferedServerRequest;
 #[path = "agent_center_tests.rs"]
@@ -705,6 +707,7 @@ pub(in crate::app) fn overview_thread(
         project_id: None,
         daybreak_enabled: None,
         daybreak_program_propagation_enrolled: None,
+        unread: false,
         session_id: parent_thread_id.unwrap_or(thread_id).to_string(),
         forked_from_id: None,
         attached_to_thread_id: None,

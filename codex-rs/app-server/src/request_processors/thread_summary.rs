@@ -309,6 +309,7 @@ pub(crate) fn summary_to_thread(
         name: None,
         daybreak_enabled: None,
         daybreak_program_propagation_enrolled: None,
+        unread: false,
         turns: Vec::new(),
     }
 }

@@ -124,6 +124,7 @@ impl Drop for AgentsOverviewState {
 
 impl App {
     pub(super) fn open_agents_overview(&mut self, app_server: &AppServerSession) {
+        self.pending_focus_ack = None;
         let threads = self
             .agents_overview
             .threads
@@ -437,6 +438,7 @@ impl App {
                     .contains(&owner)
             });
         }
+        self.sync_thread_unread_indicator();
         self.repaint_agents_overview();
         canceled
     }
@@ -716,6 +718,8 @@ impl App {
                 state.completion = Some(crate::bottom_pane::ViewCompletion::Accepted);
             }
             self.chat_widget.pre_draw_tick();
+            self.acknowledge_opened_thread(app_server, root_thread_id)
+                .await;
             return Ok(AppRunControl::Continue);
         }
         if self.reject_pending_permission_root_switch() {
@@ -1193,6 +1197,10 @@ impl App {
             self.restore_session_draft(root_thread_id, input_state, pending_settings)
                 .await;
         }
+        if !is_new_session {
+            self.acknowledge_opened_thread(app_server, root_thread_id)
+                .await;
+        }
         if !read_only && !is_new_session && !self.chat_widget.fork_in_progress {
             self.maybe_prompt_resume_paused_goal_after_resume(app_server, root_thread_id)
                 .await;
@@ -1489,11 +1497,20 @@ fn agents_overview_group(
     thread: &Thread,
     children: &HashMap<String, Vec<&Thread>>,
 ) -> AgentsOverviewGroup {
-    children
-        .get(&thread.id)
-        .into_iter()
-        .flatten()
-        .fold(AgentsOverviewGroup::for_thread(thread), |group, child| {
-            group.min(agents_overview_group(child, children))
-        })
+    let mut pending = vec![thread];
+    let mut group = AgentsOverviewGroup::Finished;
+    while let Some(current) = pending.pop() {
+        group = group.min(AgentsOverviewGroup::for_thread(current));
+        pending.extend(children.get(&current.id).into_iter().flatten().copied());
+    }
+    if thread.unread
+        && matches!(
+            group,
+            AgentsOverviewGroup::Ready | AgentsOverviewGroup::Finished
+        )
+    {
+        AgentsOverviewGroup::Unread
+    } else {
+        group
+    }
 }

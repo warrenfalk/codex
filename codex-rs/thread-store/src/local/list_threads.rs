@@ -98,12 +98,14 @@ pub(super) async fn list_threads(
                 .collect();
             let indexed_names =
                 indexed_thread_names(store, &legacy_thread_ids, params.use_state_db_only).await?;
-            return Ok(thread_page_from_state(
+            let mut page = thread_page_from_state(
                 page,
                 &indexed_names,
                 params.archived,
                 &store.config.default_model_provider_id,
-            ));
+            );
+            super::helpers::resolve_thread_unread(store, &mut page.items).await;
+            return Ok(page);
         }
         LocalThreadsPage::Rollouts(page) => page,
     };
@@ -148,6 +150,7 @@ pub(super) async fn list_threads(
         }
     }
 
+    super::helpers::resolve_thread_unread(store, &mut items).await;
     Ok(ThreadPage { items, next_cursor })
 }
 
@@ -291,13 +294,14 @@ async fn list_section_threads(
         next_anchor,
         ..
     } = page;
-    let items = metadata_items
+    let mut items = metadata_items
         .into_iter()
         .map(|metadata| {
             let parent_thread_id = parent_thread_ids.get(&metadata.id).copied();
             stored_thread_from_state_metadata(store, metadata, parent_thread_id)
         })
-        .collect();
+        .collect::<Vec<_>>();
+    super::helpers::resolve_thread_unread(store, &mut items).await;
     let next_cursor = next_anchor.and_then(|anchor| {
         anchor.id.map(|thread_id| {
             let position = anchor.ts.timestamp_millis();

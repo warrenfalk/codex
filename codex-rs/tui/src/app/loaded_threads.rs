@@ -150,6 +150,7 @@ mod tests {
             project_id: None,
             daybreak_enabled: None,
             daybreak_program_propagation_enrolled: None,
+            unread: false,
             history_mode: Default::default(),
             model_provider: "openai".to_string(),
             model: None,

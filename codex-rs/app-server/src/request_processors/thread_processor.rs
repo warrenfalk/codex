@@ -7100,6 +7100,7 @@ fn thread_from_stored_thread(
         created_at: thread.created_at.timestamp(),
         updated_at: thread.updated_at.timestamp(),
         recency_at: Some(thread.recency_at.timestamp()),
+        unread: thread.unread,
         status: ThreadStatus::NotLoaded,
         path,
         cwd: thread_cwd_for_api(&cwd)?,
@@ -7305,6 +7306,7 @@ fn build_thread_from_loaded_snapshot(
         daybreak_program_propagation_enrolled: Some(
             loaded_thread.daybreak_program_propagation_enrolled(),
         ),
+        unread: false,
         turns: Vec::new(),
     })
 }

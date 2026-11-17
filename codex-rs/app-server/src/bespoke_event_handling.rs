@@ -174,6 +174,8 @@ pub(crate) async fn apply_bespoke_event_handling(
     let approval_starts_command = msg.command_approval_start().is_some();
     match msg {
         EventMsg::TurnStarted(payload) => {
+            let unread_lock = thread_state.lock().await.unread_lock.clone();
+            let _unread_guard = unread_lock.lock_owned().await;
             outgoing.abort_pending_server_requests().await;
             thread_watch_manager
                 .note_turn_started(&conversation_id.to_string())
@@ -1138,6 +1140,31 @@ pub(crate) async fn apply_bespoke_event_handling(
         }
         EventMsg::ViewImageToolCall(_) => {}
         EventMsg::ItemStarted(event) => {
+            if matches!(&event.item, CoreTurnItem::UserMessage(_))
+                && !conversation.config_snapshot().await.ephemeral
+            {
+                let unread_lock = thread_state.lock().await.unread_lock.clone();
+                let _unread_guard = unread_lock.lock_owned().await;
+                match crate::thread_unread::mark_thread_input_unread(
+                    &conversation,
+                    conversation_id,
+                    &event_turn_id,
+                )
+                .await
+                {
+                    Ok(Some(state)) => {
+                        for notification in
+                            crate::thread_unread::receipt_notifications(conversation_id, state)
+                        {
+                            outgoing.send_global_server_notification(notification).await;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::error!(?error, "failed to mark accepted user input unread")
+                    }
+                }
+            }
             let should_emit = match &event.item {
                 // Approval and guardian flows can emit the command start notification before core
                 // emits the canonical item. Keep the first observed start and suppress that duplicate.
