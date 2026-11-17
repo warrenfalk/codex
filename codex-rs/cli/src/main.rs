@@ -153,6 +153,10 @@ struct MultitoolCli {
 
     #[clap(subcommand)]
     subcommand: Option<Subcommand>,
+
+    /// Print the source commit used to build this executable.
+    #[clap(long)]
+    version_commit: bool,
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -1270,6 +1274,7 @@ async fn dispatch_cli(
     remote_control_disabled: bool,
 ) -> anyhow::Result<Option<impl Future<Output = anyhow::Result<()>>>> {
     let MultitoolCli {
+        version_commit,
         config_overrides: mut root_config_overrides,
         feature_toggles,
         remote,
@@ -1277,6 +1282,10 @@ async fn dispatch_cli(
         subcommand,
     } = config_override_args::try_parse_from(std::env::args_os())
         .unwrap_or_else(|error| error.exit());
+    if version_commit {
+        println!("{}", option_env!("STABLE_GIT_COMMIT").unwrap_or("unknown"));
+        return Ok(None);
+    }
     // Retain the launch target through TUI exit, even if a launcher changes selection.
     let daemon_cli_executable = arg0_paths
         .codex_self_exe
@@ -3291,6 +3300,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            version_commit: _,
         } = cli;
         interactive
             .shared
@@ -3333,6 +3343,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            version_commit: _,
         } = cli;
         interactive
             .shared
@@ -3377,6 +3388,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            version_commit: _,
         } = cli;
 
         let Subcommand::Archive(SessionArchiveCommand {
