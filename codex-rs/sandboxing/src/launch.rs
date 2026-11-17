@@ -137,12 +137,19 @@ impl WrappedSandboxCommand {
         Some(command)
     }
 
-    /// Borrow the matched shell's flag, script, and environment for snapshot replay.
+    /// Borrow the matched shell's flag, script, and environment for snapshot replay,
+    /// optionally inserting a long option before the shell's command flag.
     pub fn shell_snapshot_replay_mut(
         &mut self,
         expected: &[String],
+        leading_option: Option<&str>,
     ) -> Option<(&mut String, &mut String, &mut HashMap<String, String>)> {
-        let index = self.shell_script_index(expected)?;
+        let mut index = self.shell_script_index(expected)?;
+        if let Some(option) = leading_option {
+            self.request.command.insert(index - 1, option.to_string());
+            self.inner_arg_count += 1;
+            index += 1;
+        }
         let [flag, script] = self.request.command[index - 1..].first_chunk_mut()?;
         Some((flag, script, &mut self.request.env))
     }
