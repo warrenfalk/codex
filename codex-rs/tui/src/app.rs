@@ -262,6 +262,7 @@ mod archived_thread;
 mod clipboard;
 mod footer_selection;
 mod native_history;
+mod notes;
 mod owned_transcript;
 mod pending_interactive_replay;
 mod permission_shortcuts;
