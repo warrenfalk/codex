@@ -39,6 +39,7 @@ pub(super) enum ThreadAttachPresentation {
     SessionLineage,
     /// A resume whose outgoing events were drained and terminal cleared before capture.
     SessionLineageAfterClear,
+    PromptEdit,
 }
 
 pub(super) enum FreshSessionStart {
@@ -1770,7 +1771,9 @@ impl App {
                 tui.defer_thread_switch_clear();
                 presentation
             }
-            ThreadAttachPresentation::Fresh | ThreadAttachPresentation::SessionLineage => {
+            ThreadAttachPresentation::Fresh
+            | ThreadAttachPresentation::SessionLineage
+            | ThreadAttachPresentation::PromptEdit => {
                 tui.clear_for_thread_switch()?;
                 presentation
             }
