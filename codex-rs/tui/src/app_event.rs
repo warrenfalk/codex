@@ -386,6 +386,13 @@ impl CapturedSideWork {
 #[derive(Debug, IntoStaticStr)]
 pub(crate) enum AppEvent {
     StatuslineRead(crate::chatwidget::StatuslineReadEvent),
+    ThreadControlCommand {
+        thread_id: ThreadId,
+        command: String,
+    },
+    ThreadControlUserInput {
+        thread_id: ThreadId,
+    },
     AccountEmailLoaded {
         request_id: uuid::Uuid,
         email: Option<String>,

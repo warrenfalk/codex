@@ -171,6 +171,7 @@ async fn interrupt_reply_waits_for_the_requested_turn(queued: bool) -> anyhow::R
                 /*app_server_client_name*/ None,
                 /*app_server_client_version*/ None,
                 TurnExecutionMode::Normal,
+                TurnStartBehavior::StartOrSteer,
             )
             .await
             .expect("start turn")
