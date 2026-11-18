@@ -3401,6 +3401,7 @@ async fn try_run_sampling_request(
         );
 
         let receive_started = Instant::now();
+        let receive_wait_guard = stream_capture.waiting();
         let receive = resampling
             .next(&mut stream)
             .instrument(trace_span!(parent: &handle_responses, "receiving"))
@@ -3420,8 +3421,8 @@ async fn try_run_sampling_request(
             }
             event = receive => event,
         };
+        drop(receive_wait_guard);
         let receive_wait = receive_started.elapsed();
-        stream_capture.record_wait(receive_wait);
         let _event_processing_timing = stream_capture.processing();
         // Split the existing iteration span without adding another span per streamed delta.
         handle_responses.record(

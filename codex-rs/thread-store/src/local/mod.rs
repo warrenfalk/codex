@@ -23,6 +23,9 @@ mod thread_history;
 mod thread_history_materialization;
 mod thread_rollout_resolver;
 mod thread_sections;
+mod timing;
+#[cfg(test)]
+mod timing_tests;
 mod unarchive_thread;
 mod update_thread_metadata;
 
@@ -576,6 +579,13 @@ impl ThreadStore for LocalThreadStore {
         self.state_db
             .clone()
             .map(|db| db as Arc<dyn codex_state::SessionModelIdStore>)
+    }
+
+    fn read_timing(
+        &self,
+        params: crate::ReadTimingParams,
+    ) -> ThreadStoreFuture<'_, crate::TimingPage> {
+        Box::pin(timing::read(self, params))
     }
 
     fn default_history_mode(&self) -> ThreadHistoryMode {
