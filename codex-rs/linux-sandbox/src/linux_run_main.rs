@@ -1052,6 +1052,9 @@ fn scan_synthetic_mount_marker_dir(
 }
 
 pub(crate) fn cleanup_synthetic_mount_targets(targets: &[SyntheticMountTargetRegistration]) {
+    if targets.is_empty() {
+        return;
+    }
     with_synthetic_mount_registry_lock(|| {
         for target in targets.iter().rev() {
             match fs::symlink_metadata(&target.marker_file) {
