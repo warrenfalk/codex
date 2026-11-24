@@ -239,8 +239,7 @@ fn find_transcript_href(lines: &[HyperlinkLine]) -> Option<String> {
     lines
         .iter()
         .flat_map(|line| line.hyperlinks.iter())
-        .map(|link| link.destination.clone())
-        .next()
+        .find_map(crate::terminal_hyperlinks::TerminalHyperlink::terminal_destination)
 }
 
 fn render_transcript(cell: &dyn HistoryCell) -> Vec<String> {

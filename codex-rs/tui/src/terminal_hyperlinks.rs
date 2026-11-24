@@ -66,12 +66,14 @@ impl PartialEq for TerminalHyperlink {
 // The link offset is layout metadata, like HyperlinkLine source provenance.
 impl std::fmt::Debug for TerminalHyperlink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TerminalHyperlink")
-            .field("columns", &self.columns)
+        let mut link = f.debug_struct("TerminalHyperlink");
+        link.field("columns", &self.columns)
             .field("destination", &self.destination)
-            .field("destination_kind", &self.destination_kind)
-            .field("editor_destination", &self.editor_destination)
-            .finish()
+            .field("destination_kind", &self.destination_kind);
+        if let Some(destination) = &self.editor_destination {
+            link.field("editor_destination", destination);
+        }
+        link.finish()
     }
 }
 
