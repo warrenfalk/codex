@@ -8898,10 +8898,7 @@ async fn spawn_task_with_rollout_recorder_delivers_and_persists_turn_complete() 
         Arc::clone(&tc),
         vec![TurnInput::UserInput {
             metadata: Default::default(),
-            content: vec![UserInput::Text {
-                text: "hello".to_string(),
-                text_elements: Vec::new(),
-            }],
+            content: vec![ResolvedUserInput::text("hello".to_string())],
             client_id: None,
         }],
         CompletingTask,
