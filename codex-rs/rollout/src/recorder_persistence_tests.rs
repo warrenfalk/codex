@@ -9,6 +9,9 @@ fn writer_state(home: &TempDir) -> RolloutWriterState {
         deferred_creation: true,
         pending_items: VecDeque::new(),
         pending_bytes: 0,
+        realtime_sync_pending: false,
+        #[cfg(unix)]
+        directories_to_sync: Vec::new(),
         meta: None,
         cwd: home.path().to_path_buf(),
         rollout_path: home.path().join("sessions/rollout.jsonl"),
