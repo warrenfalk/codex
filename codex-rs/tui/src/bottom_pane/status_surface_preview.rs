@@ -274,11 +274,10 @@ impl StatusSurfacePreviewData {
                             || (id.clone(), default_description),
                             |copy| (copy.name.to_string(), copy.description),
                         ),
-                    Some(preview @ (StatusSurfacePreviewItem::WeeklyLimit
-                    | StatusSurfacePreviewItem::WeeklyLimitBar)) => (
-                        self.rate_limit_item_name(preview, &id),
-                        default_description,
-                    ),
+                    Some(
+                        preview @ (StatusSurfacePreviewItem::WeeklyLimit
+                        | StatusSurfacePreviewItem::WeeklyLimitBar),
+                    ) => (self.rate_limit_item_name(preview, &id), default_description),
                     _ => (id.clone(), default_description),
                 };
                 Some(MultiSelectItem {
