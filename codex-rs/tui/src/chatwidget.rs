@@ -2148,8 +2148,8 @@ impl ChatWidget {
     #[cfg(test)]
     pub(crate) fn rendered_status_line(&self) -> Option<Line<'static>> {
         self.status_line_content()
-            .cloned()
-            .map(|content| content.into_hyperlink_line().line)
+            .and_then(crate::bottom_pane::StatusLine::as_native)
+            .map(|content| content.line.clone())
     }
 
     pub(crate) fn clear_token_usage(&mut self) {
