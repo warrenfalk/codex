@@ -4245,8 +4245,8 @@ async fn window_title_uses_repo_root_branch_and_thread_name() {
 #[tokio::test]
 async fn window_title_omits_missing_branch_and_thread_name() {
     let (mut chat, _rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.current_cwd = PathUri::from_host_native_path(test_path_buf("/workspace/project"))
-        .expect("native cwd");
+    chat.current_cwd =
+        PathUri::from_host_native_path(test_path_buf("/workspace/project")).expect("native cwd");
 
     assert_eq!(chat.window_title(), "Codex project");
 }
@@ -4254,8 +4254,8 @@ async fn window_title_omits_missing_branch_and_thread_name() {
 #[tokio::test]
 async fn window_title_places_branch_in_parentheses_without_thread_name() {
     let (mut chat, _rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.current_cwd = PathUri::from_host_native_path(test_path_buf("/workspace/project"))
-        .expect("native cwd");
+    chat.current_cwd =
+        PathUri::from_host_native_path(test_path_buf("/workspace/project")).expect("native cwd");
     chat.status_line_branch = Some("main".to_string());
 
     assert_eq!(chat.window_title(), "Codex project (main)");
