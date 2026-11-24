@@ -2020,14 +2020,8 @@ impl ChatWidget {
         self.current_rollout_path.clone()
     }
 
-    pub(crate) fn active_transcript_cwd(&self) -> PathBuf {
-        self.current_cwd
-            .clone()
-            .unwrap_or_else(|| self.config.cwd.to_path_buf())
-    }
-
     pub(crate) fn refresh_file_reference_index(&self) {
-        file_reference_index::refresh(self.active_transcript_cwd());
+        file_reference_index::refresh(self.session_cwd().to_path_buf());
     }
 
     /// Returns a cache key describing the current in-flight cells for the transcript overlay.

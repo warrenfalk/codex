@@ -679,7 +679,7 @@ impl ChatWidget {
             let mut cell = history_cell::AgentMarkdownCell::from_parsed_message(
                 parsed.visible_markdown.clone(),
                 message.clone(),
-                &self.active_transcript_cwd(),
+                &self.session_cwd().to_path_buf(),
                 self.config.file_opener,
                 context,
                 questions,

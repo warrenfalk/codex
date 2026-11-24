@@ -468,7 +468,6 @@ pub(crate) fn render_markdown_lines_with_width_and_cwd(
     )
 }
 
-#[cfg(test)]
 pub(crate) fn render_markdown_lines_with_width_cwd_and_hidden_link_destinations(
     input: &str,
     width: Option<usize>,
