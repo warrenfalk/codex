@@ -293,7 +293,7 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
             );
         }
         app.agents_overview.pending_usage = Some((ThreadId::new(), Uuid::new_v4()));
-        app.handle_backend_event(&session, disconnected).await;
+        crate::boxed_future!(app.handle_backend_event(&session, disconnected)).await;
         assert_eq!(app.agents_overview.pending_usage, None);
         assert!(app.reconnect.offline);
         assert!(
@@ -412,14 +412,14 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
         assert!(app.agents_overview.visible_thread_ids.contains(&vanished));
 
         // Missing metadata alone does not evict a retained row; an archive notification does.
-        app.handle_app_server_event(
+        crate::boxed_future!(app.handle_app_server_event(
             &session,
             AppServerEvent::ServerNotification(Box::new(ServerNotification::ThreadArchived(
                 ThreadArchivedNotification {
                     thread_id: vanished.to_string(),
                 },
             ))),
-        )
+        ))
         .await;
         let index = app
             .chat_widget
@@ -445,11 +445,11 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
                 "daemon_command_center_vanished_rename",
                 render_bottom_popup(&app.chat_widget, /*width*/ 100)
             );
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            )
+            ))
             .await?;
             assert!(
                 !std::iter::from_fn(|| events.try_recv().ok())
@@ -482,11 +482,11 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
         assert!(!app.agents_overview.visible_thread_ids.contains(&vanished));
 
         if let Some(id) = previous_thread {
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
-            )
+            ))
             .await?;
 
             assert!(!app.chat_widget.has_active_view());
@@ -494,11 +494,11 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
             let history = drain_history(&mut app, &mut tui, &mut session, &mut events).await?;
             assert!(history.contains("Cached previous conversation"));
 
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL)),
-            )
+            ))
             .await?;
             let preserved_history =
                 drain_history(&mut app, &mut tui, &mut session, &mut events).await?;
@@ -515,19 +515,23 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
                 )
             );
 
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            )
+            ))
             .await?;
             assert_eq!(app.chat_widget.composer_text_with_pending(), "latest draft");
             assert!(
                 !std::iter::from_fn(|| events.try_recv().ok())
                     .any(|event| matches!(event, AppEvent::CodexOp(AppCommand::UserTurn { .. })))
             );
-            app.handle_tui_event(&mut tui, &mut session, TuiEvent::Paste("!".into()))
-                .await?;
+            crate::boxed_future!(app.handle_tui_event(
+                &mut tui,
+                &mut session,
+                TuiEvent::Paste("!".into())
+            ))
+            .await?;
             assert_eq!(
                 app.chat_widget.composer_text_with_pending(),
                 "latest draft!"
@@ -539,11 +543,11 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
             ))
             .await?;
             assert!(app.chat_widget.has_active_view());
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
-            )
+            ))
             .await?;
             assert_eq!(
                 app.chat_widget.composer_text_with_pending(),
@@ -609,27 +613,31 @@ async fn reconnect_daemon_command_center_after_socket_replacement_without_a_conv
                     KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
                     KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
                 ] {
-                    app.handle_tui_event(&mut tui, &mut session, TuiEvent::Key(key))
-                        .await?;
+                    crate::boxed_future!(app.handle_tui_event(
+                        &mut tui,
+                        &mut session,
+                        TuiEvent::Key(key)
+                    ))
+                    .await?;
                 }
                 assert!(std::iter::from_fn(|| events.try_recv().ok())
                     .any(|event| matches!(event, AppEvent::RunningTaskExit { action: RunningTaskExitAction::CancelTask, thread_id } if thread_id == id)));
-                app.handle_app_server_event(
+                crate::boxed_future!(app.handle_app_server_event(
                     &session,
                     codex_app_server_client::AppServerEvent::ServerNotification(Box::new(
                         turn_completed_notification(id, "saved", TurnStatus::Completed),
                     )),
-                )
+                ))
                 .await;
                 app.drain_active_thread_events(&mut tui).await?;
                 app.chat_widget
                     .restore_user_message_to_composer("latest draft!".into());
             }
-            app.handle_tui_event(
+            crate::boxed_future!(app.handle_tui_event(
                 &mut tui,
                 &mut session,
                 TuiEvent::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            )
+            ))
             .await?;
             while let Ok(event) = events.try_recv() {
                 if matches!(event, AppEvent::CodexOp(AppCommand::UserTurn { .. })) {
