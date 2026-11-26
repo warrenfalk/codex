@@ -11,6 +11,7 @@ use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::ItemCompletedEvent;
 use codex_protocol::protocol::UserMessageEvent;
 use codex_protocol::user_input::UserInput as CoreUserInput;
+use codex_utils_path_uri::PathUri;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]
@@ -823,7 +824,7 @@ async fn prompt_edit_before_first_prompt_starts_fresh_thread() -> Result<()> {
         .as_ref()
         .expect("new session");
     let roots = &session.runtime_workspace_roots;
-    assert!(!roots.contains(&local_only_root_path));
+    assert!(!roots.contains(&PathUri::from_abs_path(&local_only_root_path)));
     assert_eq!(app.chat_widget.composer_text_with_pending(), "first prompt");
     let history = std::iter::from_fn(|| app_event_rx.try_recv().ok())
         .filter_map(|event| match event {
