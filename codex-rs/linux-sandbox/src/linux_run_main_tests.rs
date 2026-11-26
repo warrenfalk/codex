@@ -234,9 +234,9 @@ fn proxy_only_mode_takes_precedence_over_full_network_policy() {
 
 #[test]
 fn host_pid_namespace_preserves_other_bubblewrap_flags() {
-    for policy in [
-        read_only_file_system_policy(),
-        FileSystemSandboxPolicy::unrestricted(),
+    for (policy, binds_inherited_proc) in [
+        (read_only_file_system_policy(), true),
+        (FileSystemSandboxPolicy::unrestricted(), false),
     ] {
         for network_mode in [BwrapNetworkMode::Isolated, BwrapNetworkMode::ProxyOnly] {
             let args = |inherit_pid_namespace| {
@@ -257,7 +257,16 @@ fn host_pid_namespace_preserves_other_bubblewrap_flags() {
             };
             let mut expected = args(/*inherit_pid_namespace*/ false);
             expected.retain(|arg| arg != "--unshare-pid");
-            assert_eq!(args(/*inherit_pid_namespace*/ true), expected);
+            let mut actual = args(/*inherit_pid_namespace*/ true);
+            let proc_bind = ["--bind", "/proc", "/proc"];
+            let proc_offset = actual
+                .windows(proc_bind.len())
+                .position(|flags| flags == proc_bind);
+            assert_eq!(proc_offset.is_some(), binds_inherited_proc);
+            if let Some(offset) = proc_offset {
+                drop(actual.drain(offset..offset + proc_bind.len()));
+            }
+            assert_eq!(actual, expected);
         }
     }
 }
