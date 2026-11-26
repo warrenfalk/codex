@@ -2634,6 +2634,7 @@ async fn fullscreen_archive_progress_handles_terminal_shrink() -> Result<()> {
 }
 
 async fn archive_progress_scenario(owned_screen: bool) -> Result<()> {
+    use crate::app::agents_overview::tests::overview_thread;
     use codex_app_server_client::AppServerClient;
     use codex_app_server_client::CloudClient;
     use codex_app_server_client::CloudOperation;
@@ -2682,25 +2683,43 @@ async fn archive_progress_scenario(owned_screen: bool) -> Result<()> {
         .send(Ok(Ok(serde_json::json!({}))))
         .expect("pending interrupt");
     assert!(futures::poll!(archive.as_mut()).is_pending());
-    let unsubscribe = commands.try_recv().expect("side chat unsubscribe");
+    let read = commands.try_recv().expect("side chat read");
     assert!(matches!(
-        unsubscribe.operation,
+        read.operation,
         CloudOperation::Request(request)
-            if matches!(request.as_ref(), ClientRequest::ThreadUnsubscribe { params, .. }
+            if matches!(request.as_ref(), ClientRequest::ThreadRead { params, .. }
+                if params.thread_id == side_id.to_string() && !params.include_turns)
+    ));
+    let mut side = overview_thread(
+        side_id,
+        /*parent_thread_id*/ None,
+        "Side",
+        ThreadStatus::Idle,
+    );
+    side.forked_from_id = Some(thread_id.to_string());
+    read.response
+        .send(Ok(Ok(serde_json::json!({ "thread": side }))))
+        .expect("pending read");
+    assert!(futures::poll!(archive.as_mut()).is_pending());
+    let delete = commands.try_recv().expect("side chat delete");
+    assert!(matches!(
+        delete.operation,
+        CloudOperation::Request(request)
+            if matches!(request.as_ref(), ClientRequest::ThreadDelete { params, .. }
                 if params.thread_id == side_id.to_string())
     ));
-    unsubscribe
+    delete
         .response
         .send(Ok(Err(JSONRPCErrorError {
             code: -32000,
-            message: "Unsubscribe rejected".into(),
+            message: "Deletion rejected".into(),
             data: None,
         })))
-        .expect("pending unsubscribe");
+        .expect("pending delete");
     assert_matches!(archive.await?, AppRunControl::Continue);
     assert!(commands.try_recv().is_err(), "archive must not be sent");
 
-    // The handler drew this frame before it waited for either cleanup reply.
+    // The handler drew this frame before waiting for the cleanup replies.
     let rendered = buffer_text(tui.terminal.previous_buffer());
     insta::assert_snapshot!(
         rendered

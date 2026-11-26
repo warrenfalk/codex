@@ -5051,9 +5051,10 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     keys!(prefix, zoom);
     keys!(prefix, KeyCode::Char('=').into());
     let equalized = side_frame(&mut app, &mut tui, even)?;
+    let panes = format!("Zoomed\n{zoomed}\nRestored\n{restored}\nEqualized\n{equalized}");
     assert_app_snapshot!(
         "keyboard_pane_widths",
-        format!("Zoomed\n{zoomed}\nRestored\n{restored}\nEqualized\n{equalized}")
+        side_name_pattern.replace_all(&panes, "(Side) SIDE_ID…")
     );
     assert_eq!(divider_at(&tui, 0), 99);
 
@@ -5411,7 +5412,10 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     }
     let frame = side_frame(&mut app, &mut tui, even)?;
     let header = frame.lines().next().unwrap().split_once('│').unwrap().1;
-    assert_app_snapshot!("side_chat_tabs", header.trim_end());
+    assert_app_snapshot!(
+        "side_chat_tabs",
+        side_name_pattern.replace_all(header.trim_end(), "(Side) SIDE_ID…")
+    );
     let owner = app
         .app_server_backend_id
         .unwrap_or_else(crate::backend_id::BackendId::new);
