@@ -577,13 +577,11 @@ async fn statusline_changing_provider_or_reconnecting_discards_the_previous_read
                     })));
             }
             Change::Connection => {
+                reader.chat.set_model("gpt-footer-test");
                 reader.chat.local_settings.tui.status_line = Some(vec!["model".into()]);
                 reader.chat.local_settings.tui.terminal_title = Some(vec!["run-state".into()]);
                 reader.chat.pause_for_disconnect();
-                assert_eq!(
-                    footer(&reader.chat),
-                    Some(reader.chat.model_display_name().into())
-                );
+                assert_eq!(footer(&reader.chat).as_deref(), Some("footer-test"));
                 reader.assert_idle();
                 reader.chat.statusline_disconnected = false;
                 let (client, requests, _) = CloudClient::channel(/*capacity*/ 8);

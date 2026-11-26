@@ -1,6 +1,6 @@
 ---
 source: tui/src/app/sidebar_agent_status_tests.rs
-expression: "screen.replace(&child.to_string(), \"[agent id]\")"
+expression: "crate::chatwidget::tests::helpers::normalize_agent_center_snapshot(screen.replace(&child.to_string(),\n\"[agent id]\"))"
 ---
                                                                                                                        │ reviewer     ×                                          +
   >_ OpenAI Codex (v0.0.0 (warrenfalk custom))                                                                         │esc back to agents · Watch only
@@ -20,5 +20,5 @@ expression: "screen.replace(&child.to_string(), \"[agent id]\")"
                                                                                                                        │
 ›                                                                                                                      │
                                                                                                                        │
-  GPT-6.2-Sol default · /tmp/project                                                                                   │
+  6.2-Sol default · tmp/project                                                                                        │
                                                                                                                        │↑/↓ read · f3 find · ⌃x [ select
