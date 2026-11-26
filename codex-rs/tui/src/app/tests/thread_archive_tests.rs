@@ -105,6 +105,7 @@ async fn archive_current_thread_respects_mode_on_shared_servers() -> Result<()> 
                     .fork_side_thread(
                         &app.local_settings,
                         side_config,
+                        /*workspace_roots*/ None,
                         thread_id,
                         /*selected_profile*/ None,
                         crate::app_server_session::SideChatStorage::Temporary,

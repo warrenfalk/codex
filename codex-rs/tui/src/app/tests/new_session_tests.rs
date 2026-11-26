@@ -67,7 +67,14 @@ async fn new_session_refreshes_account_for_the_started_provider() -> Result<()> 
     ] {
         if app.chat_widget.config_ref().model_provider_id == "alt" {
             // The task list uses the client default, which is also the next provider.
-            Box::pin(app.archive_current_thread(&mut tui, &mut server)).await?;
+            let thread_id = app.active_thread_id.expect("active thread");
+            Box::pin(app.run_agents_overview_action(
+                &mut tui,
+                &mut server,
+                thread_id,
+                crate::app_event::AgentsOverviewAction::Archive,
+            ))
+            .await?;
             assert!(app.active_thread_id.is_none());
             app.handle_app_server_event(
                 &server,
@@ -226,7 +233,13 @@ async fn new_session_on_same_provider_preserves_quota_and_pending_recovery() -> 
     for from_task_list in [false, true] {
         let previous = app.active_thread_id.expect("active thread");
         if from_task_list {
-            Box::pin(app.archive_current_thread(&mut tui, &mut server)).await?;
+            Box::pin(app.run_agents_overview_action(
+                &mut tui,
+                &mut server,
+                previous,
+                crate::app_event::AgentsOverviewAction::Archive,
+            ))
+            .await?;
             assert!(app.active_thread_id.is_none());
             assert_eq!(
                 app.chat_widget.config_ref().model_provider_id,
