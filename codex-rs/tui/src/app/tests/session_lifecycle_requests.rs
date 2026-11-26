@@ -2129,6 +2129,7 @@ async fn first_prompt_counts_once_before_and_after_resume() -> Result<()> {
     app.config = app
         .rebuild_config_for_cwd(app.config.cwd.to_path_buf())
         .await?;
+    app.config.auto_thread_title = false;
     let metrics = Collector::new();
     app.statusline_metrics = metrics.metrics(&mut app.config);
     let mut server = crate::start_embedded_app_server_for_picker(&app.config).await?;
