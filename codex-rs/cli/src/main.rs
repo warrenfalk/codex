@@ -2478,7 +2478,6 @@ fn subcommand_name_for_local_mode_reject(subcommand: &Option<Subcommand>) -> Opt
         Some(Subcommand::Execpolicy(_)) => Some("execpolicy"),
         Some(Subcommand::Apply(_)) => Some("apply"),
         Some(Subcommand::ResponsesApiProxy(_)) => Some("responses-api-proxy"),
-        Some(Subcommand::StdioToUds(_)) => Some("stdio-to-uds"),
         Some(Subcommand::TcpTunnel(_)) => Some("tcp-tunnel"),
         Some(Subcommand::GitCredential(_)) => Some("git-credential"),
         Some(Subcommand::Features(_)) => Some("features"),
