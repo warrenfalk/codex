@@ -5,6 +5,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use super::candidate::Candidate;
 use super::candidate::MentionType;
 use super::candidate::Selection;
+use crate::thread_label::ThreadLabelStyle;
 
 pub(super) fn project_candidates(projects: &[AbsolutePathBuf]) -> Vec<Candidate> {
     let mut candidates: Vec<_> = projects
@@ -23,6 +24,7 @@ pub(super) fn project_candidates(projects: &[AbsolutePathBuf]) -> Vec<Candidate>
                 description: Some(format!("Attach for session: {path}")),
                 search_terms: vec![path.to_string(), name.clone()],
                 mention_type: MentionType::Project,
+                label_style: ThreadLabelStyle::Plain,
                 selection: Selection::Tool {
                     insert_text: format!("@{name}"),
                     path: Some(crate::project_mentions::project_target(&path)),
@@ -35,6 +37,7 @@ pub(super) fn project_candidates(projects: &[AbsolutePathBuf]) -> Vec<Candidate>
         description: Some("Type a directory path".to_string()),
         search_terms: Vec::new(),
         mention_type: MentionType::Project,
+        label_style: ThreadLabelStyle::Plain,
         selection: Selection::BrowseProjects,
     });
     candidates

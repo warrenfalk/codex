@@ -120,6 +120,7 @@ async fn recent_projects(handle: &AppServerRequestHandle) -> anyhow::Result<Vec<
                     model_providers: Some(Vec::new()),
                     source_kinds: Some(Vec::new()),
                     use_state_db_only: true,
+                    included_thread_ids: None,
                     excluded_thread_ids: None,
                     originators: None,
                     archived: Some(false),
@@ -134,8 +135,11 @@ async fn recent_projects(handle: &AppServerRequestHandle) -> anyhow::Result<Vec<
             })
             .await?;
         for thread in response.data {
-            if !thread.ephemeral && seen.insert(thread.cwd.clone()) {
-                roots.push(thread.cwd);
+            if !thread.ephemeral
+                && let Some(root) = thread.cwd.to_inferred_abs_path()
+                && seen.insert(root.clone())
+            {
+                roots.push(root);
                 if roots.len() == MAX_PROJECTS {
                     return Ok(roots);
                 }
