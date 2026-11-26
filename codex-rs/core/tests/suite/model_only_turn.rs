@@ -36,13 +36,33 @@ async fn model_only_turn_keeps_history_but_exposes_no_tools() -> Result<()> {
     .await;
     let mut builder = test_codex();
     #[cfg(not(target_os = "windows"))]
-    let hook_events = ["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "Stop"];
+    let hook_events = [
+        "UserPromptSubmit",
+        "PreModelRequest",
+        "PostModelRequest",
+        "Stop",
+    ];
     #[cfg(not(target_os = "windows"))]
     {
         builder = builder
             .with_pre_build_hook(move |home| {
-                super::hooks::write_lifecycle_hooks(home, &hook_events)
-                    .expect("write turn hook fixtures");
+                let hooks: serde_json::Map<String, serde_json::Value> = hook_events
+                    .into_iter()
+                    .map(|event| {
+                        let log = home.join(format!("{event}.jsonl"));
+                        let log = log.display();
+                        let command = format!("cat >> '{log}'; echo >> '{log}'");
+                        let handlers = serde_json::json!([
+                            { "hooks": [{ "type": "command", "command": command }] }
+                        ]);
+                        (event.to_owned(), handlers)
+                    })
+                    .collect();
+                std::fs::write(
+                    home.join("hooks.json"),
+                    serde_json::json!({ "hooks": hooks }).to_string(),
+                )
+                .expect("write recording-only turn hooks");
             })
             .with_config(core_test_support::hooks::trust_discovered_hooks);
     }

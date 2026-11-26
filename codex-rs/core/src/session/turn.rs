@@ -1210,7 +1210,7 @@ pub(crate) async fn run_hooks_and_record_inputs(
                 Vec::new(),
                 persist_context,
             )
-            .await;
+            .await?;
             continue;
         }
         let hook_outcome = inspect_pending_input(sess, turn_context, &input_item).await;
