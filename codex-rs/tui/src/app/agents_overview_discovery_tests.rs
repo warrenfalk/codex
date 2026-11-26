@@ -121,8 +121,23 @@ async fn overview_return_to_current_chat_cancels_the_cloud_list_and_allows_reope
                         break;
                     }
                 }
-                app.select_agents_overview_thread(&mut tui, &mut cloud, thread_id)
-                    .await
+                let (selection, ()) = tokio::join!(
+                    app.select_agents_overview_thread(&mut tui, &mut cloud, thread_id),
+                    async {
+                        let acknowledge = commands.recv().await.expect("thread acknowledgement");
+                        assert!(matches!(
+                            acknowledge.operation,
+                            CloudOperation::Request(request)
+                                if matches!(request.as_ref(), ClientRequest::ThreadUnreadSet { params, .. }
+                                    if params.thread_id == thread_id.to_string() && !params.unread)
+                        ));
+                        acknowledge
+                            .response
+                            .send(Ok(Ok(json!({"unread": false}))))
+                            .unwrap();
+                    },
+                );
+                selection
             })
             .await??;
         }
