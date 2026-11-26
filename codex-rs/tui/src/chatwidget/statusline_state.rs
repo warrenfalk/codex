@@ -227,6 +227,7 @@ impl From<PermissionProfile> for StatuslineStateEnforcement {
             PermissionProfile::Managed {
                 file_system,
                 network,
+                ..
             } => Self::Managed {
                 file_system: match file_system {
                     ManagedFileSystem::Restricted { .. } => StatuslineStateFileSystem::Restricted,
