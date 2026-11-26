@@ -58,6 +58,7 @@ async fn new_session_refreshes_account_for_the_started_provider() -> Result<()> 
         endpoint: crate::resolve_remote_addr("ws://127.0.0.1:4500")?,
     };
     let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.pause_events();
     for provider in [
         "amazon-bedrock",
         "openai",
@@ -204,6 +205,7 @@ async fn new_session_on_same_provider_preserves_quota_and_pending_recovery() -> 
         endpoint: crate::resolve_remote_addr("ws://127.0.0.1:4500")?,
     };
     let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.pause_events();
     *app.model_catalog.provider_write.lock().await = true;
     Box::pin(app.start_fresh_session(
         &mut tui,
