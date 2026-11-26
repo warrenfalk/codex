@@ -9,6 +9,7 @@ use crate::outgoing_message::OutgoingMessage;
 use app_test_support::create_mock_responses_server_repeating_assistant;
 use codex_app_server_protocol::ThreadQueueAddParams;
 use codex_app_server_protocol::ThreadQueueStartParams;
+use codex_app_server_protocol::ThreadUnreadPosition;
 use codex_extension_api::ExtensionFuture;
 use codex_extension_api::ExtensionRegistryBuilder;
 use codex_extension_api::NoopExtensionEventSink;
@@ -164,7 +165,7 @@ async fn interrupt_reply_waits_for_the_requested_turn(queued: bool) -> anyhow::R
             .turn
             .id
     } else {
-        processor
+        let first = processor
             .turn_start_inner(
                 request_id(1),
                 turn,
@@ -176,7 +177,26 @@ async fn interrupt_reply_waits_for_the_requested_turn(queued: bool) -> anyhow::R
             .await
             .expect("start turn")
             .turn
-            .id
+            .id;
+        let thread_id = thread_id.to_string();
+        assert!(matches!(
+            rx.try_recv().expect("accepted input publishes unread state"),
+            OutgoingEnvelope::Broadcast {
+                message: OutgoingMessage::AppServerNotification(event),
+            } if matches!(event.notification, ServerNotification::ThreadUnreadChanged(unread)
+                if unread.thread_id == thread_id && unread.unread)
+        ));
+        assert!(matches!(
+            rx.try_recv().expect("accepted input publishes a revisioned receipt"),
+            OutgoingEnvelope::Broadcast {
+                message: OutgoingMessage::AppServerNotification(event),
+            } if matches!(event.notification, ServerNotification::ThreadReadStateChanged(changed)
+                if changed.thread_id == thread_id
+                    && changed.read_state.first_unread == Some(ThreadUnreadPosition::Turn {
+                        turn_id: first.clone(),
+                    }))
+        ));
+        first
     };
     gates.stopped.notified().await;
     assert_eq!(
