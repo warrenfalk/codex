@@ -183,14 +183,14 @@ async fn interrupt_reply_waits_for_the_requested_turn(queued: bool) -> anyhow::R
             rx.try_recv().expect("accepted input publishes unread state"),
             OutgoingEnvelope::Broadcast {
                 message: OutgoingMessage::AppServerNotification(event),
-            } if matches!(event.notification, ServerNotification::ThreadUnreadChanged(unread)
+            } if matches!(&event.notification, ServerNotification::ThreadUnreadChanged(unread)
                 if unread.thread_id == thread_id && unread.unread)
         ));
         assert!(matches!(
             rx.try_recv().expect("accepted input publishes a revisioned receipt"),
             OutgoingEnvelope::Broadcast {
                 message: OutgoingMessage::AppServerNotification(event),
-            } if matches!(event.notification, ServerNotification::ThreadReadStateChanged(changed)
+            } if matches!(&event.notification, ServerNotification::ThreadReadStateChanged(changed)
                 if changed.thread_id == thread_id
                     && changed.read_state.first_unread == Some(ThreadUnreadPosition::Turn {
                         turn_id: first.clone(),
