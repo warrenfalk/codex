@@ -568,7 +568,7 @@ fn create_filesystem_args(
         append_daemon_socket_masks(&mut args, Path::new("/"), &daemon_directories)?;
     }
     if !options.mount_proc
-        && (options.inherit_pid_namespace || options.pid_namespace == PidNamespace::Host)
+        && options.inherit_pid_namespace
         && !options.mask_wsl_interop
         && !options.mask_wslg_distro
         && file_system_sandbox_policy.can_read_local_path_with_cwd(Path::new("/proc"), cwd)
