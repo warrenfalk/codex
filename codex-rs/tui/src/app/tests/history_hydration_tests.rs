@@ -343,6 +343,7 @@ async fn cloud_complete_transcript_includes_error_from_an_older_zero_item_turn()
     use crate::thread_transcript::load_session_transcript;
     use codex_app_server_client::CloudClient;
     use codex_app_server_client::CloudOperation;
+    use codex_app_server_protocol::RequestId;
     use codex_app_server_protocol::ThreadItemsListCursor::Opaque;
     use codex_app_server_protocol::ThreadStatus::Idle;
     use serde_json::json;
@@ -377,6 +378,11 @@ async fn cloud_complete_transcript_includes_error_from_an_older_zero_item_turn()
                 panic!("expected a history read")
             };
             let response = match *request {
+                // Serve the independent notes read with its own empty page.
+                ClientRequest::ThreadItemsList {
+                    request_id: RequestId::String(request_id),
+                    ..
+                } if request_id.starts_with("notes-") => json!({"data": [], "nextCursor": null}),
                 ClientRequest::ThreadTurnsList { .. } if item_pages.len() >= 4 => {
                     json!({"data": [test_turn("middle", TurnStatus::InProgress, vec![])], "nextCursor": null})
                 }
