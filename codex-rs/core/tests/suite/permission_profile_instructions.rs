@@ -186,7 +186,7 @@ instructions_file = "empty.md"
     assert!(
         after_resume
             .last()
-            .unwrap()
+            .context("missing permission instructions after resume")?
             .contains("Child policy instructions"),
         "{after_resume:?}"
     );
@@ -204,7 +204,9 @@ instructions_file = "empty.md"
     )
     .await?;
     let empty = sample_permissions(&resumed.thread, &server).await?;
-    let latest = empty.last().unwrap();
+    let latest = empty
+        .last()
+        .context("missing permission instructions for the empty profile")?;
     assert!(latest.contains("## Active permissions"));
     assert!(!latest.contains("Child policy instructions"));
     assert!(!latest.contains("Trust Sandbox Behavior"));
@@ -219,6 +221,11 @@ instructions_file = "empty.md"
     )
     .await?;
     let fallback = sample_permissions(&resumed.thread, &server).await?;
-    assert!(fallback.last().unwrap().contains("Catalog B"));
+    assert!(
+        fallback
+            .last()
+            .context("missing fallback permission instructions")?
+            .contains("Catalog B")
+    );
     Ok(())
 }
