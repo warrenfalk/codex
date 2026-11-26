@@ -84,6 +84,7 @@ async fn unread_survives_reconciliation_reopening_and_all_listing_paths()
                     .list_threads(ListThreadsParams {
                         page_size: 10,
                         cursor: None,
+                        included_thread_ids: None,
                         sort_key: ThreadSortKey::UpdatedAt,
                         sort_direction: SortDirection::Desc,
                         allowed_sources: Vec::new(),
