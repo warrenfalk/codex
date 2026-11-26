@@ -88,8 +88,15 @@ pub struct LocalSecretsSnapshot<'a> {
 impl LocalSecretsSnapshot<'_> {
     /// Looks up a value in the captured version, using the current keyring entry.
     pub fn get(self, scope: &SecretScope, name: &SecretName) -> Result<Option<String>> {
+        self.get_first(scope, std::slice::from_ref(name))
+    }
+
+    /// Looks up names in order using a single decryption of the captured version.
+    pub fn get_first(self, scope: &SecretScope, names: &[SecretName]) -> Result<Option<String>> {
         let (mut file, _) = self.open()?;
-        Ok(file.secrets.remove(&scope.canonical_key(name)))
+        Ok(names
+            .iter()
+            .find_map(|name| file.secrets.remove(&scope.canonical_key(name))))
     }
 
     fn open(self) -> Result<(SecretsFile, SecretString)> {

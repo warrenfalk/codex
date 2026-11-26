@@ -455,19 +455,20 @@ fn load_oauth_tokens_from_secrets_keyring<K: KeyringStore + Clone + 'static>(
     let Some(snapshot) = snapshot else {
         return Ok(None);
     };
-    for key in CredentialStoreKeys::new(server_name, url)?.iter() {
-        let secret_name = secret_name_for_key(key)?;
-        if let Some(serialized) = snapshot
-            .get(&SecretScope::Global, &secret_name)
-            .context("failed to load MCP OAuth tokens from encrypted storage")?
-        {
-            let mut tokens: StoredOAuthTokens = serde_json::from_str(&serialized)
-                .context("failed to deserialize OAuth tokens from encrypted storage")?;
-            refresh_expires_in_from_timestamp(&mut tokens);
-            return Ok(Some(tokens));
-        }
-    }
-    Ok(None)
+    let secret_names = CredentialStoreKeys::new(server_name, url)?
+        .iter()
+        .map(|key| secret_name_for_key(key))
+        .collect::<Result<Vec<_>>>()?;
+    let Some(serialized) = snapshot
+        .get_first(&SecretScope::Global, &secret_names)
+        .context("failed to load MCP OAuth tokens from encrypted storage")?
+    else {
+        return Ok(None);
+    };
+    let mut tokens: StoredOAuthTokens = serde_json::from_str(&serialized)
+        .context("failed to deserialize OAuth tokens from encrypted storage")?;
+    refresh_expires_in_from_timestamp(&mut tokens);
+    Ok(Some(tokens))
 }
 
 /// Classifies keyring load failures that affect Auto fallback policy.
