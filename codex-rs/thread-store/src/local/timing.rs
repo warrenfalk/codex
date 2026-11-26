@@ -197,7 +197,7 @@ fn scan(
                 .map_err(internal)?;
             let mut previous = [0];
             file.read_exact(&mut previous).map_err(internal)?;
-            if previous != [b'\n'] {
+            if previous != *b"\n" {
                 return Err(invalid("timing cursor is not at a record boundary"));
             }
         }
