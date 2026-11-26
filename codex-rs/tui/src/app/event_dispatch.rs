@@ -4494,10 +4494,6 @@ impl App {
         self.replace_chat_widget(ChatWidget::new_with_app_event(init));
     }
 
-        self.open_agents_overview(app_server);
-        Ok(AppRunControl::Continue)
-    }
-
     pub(super) async fn delete_current_thread(
         &mut self,
         tui: &mut tui::Tui,

@@ -1,7 +1,7 @@
 //! Archive the current chat before opening a fresh chat or exiting the TUI.
 
-use super::*;
 use super::session_lifecycle::FreshSessionStart;
+use super::*;
 use crate::app_event::ArchiveMode;
 
 impl App {
@@ -69,9 +69,7 @@ impl App {
                     task.abort();
                 }
                 self.track_agents_overview_notification(&ServerNotification::ThreadArchived(
-                    codex_app_server_protocol::ThreadArchivedNotification {
-                        thread_id: source,
-                    },
+                    codex_app_server_protocol::ThreadArchivedNotification { thread_id: source },
                 ));
                 self.discard_thread_local_state(thread_id).await;
                 self.agents_overview.input_states.remove(&thread_id);
@@ -79,8 +77,11 @@ impl App {
                 match mode {
                     ArchiveMode::NewChat => {
                         self.start_fresh_session(
-                            tui, app_server, FreshSessionStart::PreserveCurrentView(None),
-                            /*initial_user_message*/ None, /*new_thread_name*/ None,
+                            tui,
+                            app_server,
+                            FreshSessionStart::PreserveCurrentView(None),
+                            /*initial_user_message*/ None,
+                            /*new_thread_name*/ None,
                         )
                         .await;
                         self.chat_widget.add_info_message(

@@ -2663,8 +2663,11 @@ async fn archive_progress_scenario(owned_screen: bool) -> Result<()> {
             .resize(Size::new(/*width*/ 80, /*height*/ 37))?;
     }
 
-    let mut archive =
-        Box::pin(app.handle_event(&mut tui, &mut server, AppEvent::ArchiveCurrentThread(crate::app_event::ArchiveMode::NewChat)));
+    let mut archive = Box::pin(app.handle_event(
+        &mut tui,
+        &mut server,
+        AppEvent::ArchiveCurrentThread(crate::app_event::ArchiveMode::NewChat),
+    ));
     assert!(futures::poll!(archive.as_mut()).is_pending());
     let interrupt = commands.try_recv().expect("side chat interrupt");
     assert!(matches!(
