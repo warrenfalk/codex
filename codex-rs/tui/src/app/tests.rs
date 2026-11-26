@@ -5429,7 +5429,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let tabs = header.split_inclusive('×').take(2).collect::<String>();
     insta::assert_snapshot!(
         side_name_pattern.replace_all(&tabs, "(Side) SIDE_ID"),
-        @" ☁︎ Investigate …×  ☁︎ Fix cache    ×"
+        @" ☁︎ (Side) SIDE_ID…×  ☁︎ Fix cache    ×"
     );
     keys!(prefix, chooser_key);
     let frame = side_frame(&mut app, &mut tui, even)?;
@@ -5443,7 +5443,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         .collect::<Vec<_>>()
         .join("\n");
     insta::assert_snapshot!(side_name_pattern.replace_all(&labels, "(Side) SIDE_ID"), @"
-    ☁︎ Investigate rendering
+    ☁︎ (Side) SIDE_ID
     ☁︎ Fix cache
     ");
     keys!(KeyCode::Enter.into());

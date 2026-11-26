@@ -1,5 +1,5 @@
 ---
 source: tui/src/app/tests.rs
-expression: header.trim_end()
+expression: "side_name_pattern.replace_all(header.trim_end(), \"(Side) SIDE_ID\")"
 ---
- Investigate re…×  Fix cache      ×                                 +
+ (Side) SIDE_ID…×  Fix cache      ×                                 +

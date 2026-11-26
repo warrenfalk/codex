@@ -1,6 +1,6 @@
 ---
 source: tui/src/app/tests.rs
-expression: "frames.join(\"\\n\\n\")"
+expression: "side_name_pattern.replace_all(&frames.join(\"\\n\\n\"), \"(Side) SIDE_ID\")"
 ---
 100 columns, hidden
 parent-24
@@ -23,7 +23,7 @@ parent-29
   New activity · esc latest
 
 100 columns, reopened
-parent-24                                                      │ Side chat ×                     +
+parent-24                                                      │ (Side) SIDE_ID…×                     +
                                                                │child-24
 parent-25                                                      │
                                                                │child-25
@@ -43,7 +43,7 @@ parent-29                                                      │
                                                                │
 
 99 columns, reopened
- Side chat           ×                                                                          +
+ (Side) SIDE_ID…×                                                                          +
 child-24
 
 child-25

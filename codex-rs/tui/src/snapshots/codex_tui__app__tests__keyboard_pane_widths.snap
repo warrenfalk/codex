@@ -1,9 +1,9 @@
 ---
 source: tui/src/app/tests.rs
-expression: "format!(\"Zoomed\\n{zoomed}\\nRestored\\n{restored}\\nEqualized\\n{equalized}\")"
+expression: "side_name_pattern.replace_all(&panes, \"(Side) SIDE_ID\")"
 ---
 Zoomed
- Side chat           ×                                                                                                                                                                                                                                                                                   +
+ (Side) SIDE_ID…×                                                                                                                                                                                                                                                                                   +
 • unfinished answer
 
 
@@ -22,7 +22,7 @@ Zoomed
   6.2-Sol default
   tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
 Restored
-parent-24                                                                                                                                                                                            │ Side chat           ×                                                                             +
+parent-24                                                                                                                                                                                            │ (Side) SIDE_ID…×                                                                             +
                                                                                                                                                                                                      │• unfinished answer
 parent-25                                                                                                                                                                                            │
                                                                                                                                                                                                      │
@@ -41,7 +41,7 @@ parent-29                                                                       
   6.2-Sol default                                                                                                                                                                                    │  6.2-Sol default
                                                                                                                                                                                                      │  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
 Equalized
-parent-24                                                                                          │ Side chat           ×                                                                           +
+parent-24                                                                                          │ (Side) SIDE_ID…×                                                                           +
                                                                                                    │• unfinished answer
 parent-25                                                                                          │
                                                                                                    │

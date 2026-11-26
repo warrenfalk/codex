@@ -1,8 +1,8 @@
 ---
 source: tui/src/app/tests.rs
-expression: panel
+expression: "side_name_pattern.replace_all(panel, \"(Side) SIDE_ID\")"
 ---
-parent-24                                                      │ Side chat ×                     +
+parent-24                                                      │ (Side) SIDE_ID…×                     +
                                                                │child-24
 parent-25                                                      │
                                                                │child-25
