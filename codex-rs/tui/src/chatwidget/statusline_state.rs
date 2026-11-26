@@ -156,6 +156,8 @@ struct StatuslineStateApproval {
 enum StatuslineStateApprovalPolicy {
     Untrusted,
     OnRequest,
+    TrustSandbox,
+    TrustSandboxTimeout,
     Granular,
     Never,
 }
@@ -304,6 +306,10 @@ impl ChatWidget {
                 policy: match permissions.approval_policy.value() {
                     AskForApproval::UnlessTrusted => StatuslineStateApprovalPolicy::Untrusted,
                     AskForApproval::OnRequest => StatuslineStateApprovalPolicy::OnRequest,
+                    AskForApproval::TrustSandbox => StatuslineStateApprovalPolicy::TrustSandbox,
+                    AskForApproval::TrustSandboxTimeout => {
+                        StatuslineStateApprovalPolicy::TrustSandboxTimeout
+                    }
                     AskForApproval::Granular(_) => StatuslineStateApprovalPolicy::Granular,
                     AskForApproval::Never => StatuslineStateApprovalPolicy::Never,
                 },

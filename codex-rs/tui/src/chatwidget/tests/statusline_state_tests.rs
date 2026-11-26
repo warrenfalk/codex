@@ -51,6 +51,25 @@ async fn statusline_state_projects_the_displayed_settings() {
 }
 
 #[tokio::test]
+async fn statusline_state_projects_trust_sandbox_approval_policy() {
+    let (mut chat, _events, _ops) = make_chatwidget_manual(Some("gpt-5.5")).await;
+    for (policy, expected) in [
+        (AskForApproval::TrustSandbox, "trust-sandbox"),
+        (AskForApproval::TrustSandboxTimeout, "trust-sandbox-timeout"),
+    ] {
+        let mut session = configured_thread_session(ThreadId::new());
+        session.approval_policy = policy;
+        chat.handle_thread_session(session);
+
+        let state = serde_json::to_value(chat.statusline_state()).unwrap();
+        assert_eq!(
+            state["thread"]["approval"],
+            json!({"policy": expected, "reviewer": "user"})
+        );
+    }
+}
+
+#[tokio::test]
 async fn statusline_totals_use_the_reported_token_breakdown() {
     let (mut chat, _events, _ops) = make_chatwidget_manual(Some("gpt-5.2")).await;
     chat.handle_thread_session(configured_thread_session(ThreadId::new()));

@@ -10,7 +10,7 @@ export type App = { cli_version: string, display_mode: DisplayMode, };
 
 export type Approval = { policy: ApprovalPolicy, reviewer: ApprovalReviewer, };
 
-export type ApprovalPolicy = "untrusted" | "on-request" | "granular" | "never";
+export type ApprovalPolicy = "untrusted" | "on-request" | "trust-sandbox" | "trust-sandbox-timeout" | "granular" | "never";
 
 export type ApprovalReviewer = "user" | "auto-review";
 
