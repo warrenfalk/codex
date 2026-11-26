@@ -30,6 +30,7 @@ use codex_app_server_protocol::ThreadForkResponse;
 use codex_app_server_protocol::ThreadHistoryMode;
 use codex_app_server_protocol::ThreadItemEntry;
 use codex_app_server_protocol::ThreadItemPayload;
+use codex_app_server_protocol::ThreadItemsListCursor;
 use codex_app_server_protocol::ThreadItemsListParams;
 use codex_app_server_protocol::ThreadItemsListResponse;
 use codex_app_server_protocol::ThreadListParams;
@@ -444,7 +445,8 @@ async fn execute_inner(
                                                 params: ThreadItemsListParams {
                                                     thread_id: thread_id.clone(),
                                                     turn_id: Some(turn.id.clone()),
-                                                    cursor,
+                                                    cursor: cursor
+                                                        .map(ThreadItemsListCursor::Opaque),
                                                     limit: Some(READ_ITEMS_PER_TURN),
                                                     sort_direction: Some(SortDirection::Desc),
                                                     defer_output: None,
