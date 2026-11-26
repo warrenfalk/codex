@@ -4165,7 +4165,7 @@ async fn reopen_saved_side_chat(during: DuringOpen) -> Result<()> {
 async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()> {
     let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
     // Durable unnamed sides include their generated UUID, including when clipped by the pane.
-    let side_name_pattern = regex_lite::Regex::new(r"\(Side\) [0-9a-f-]+…")?;
+    let side_name_pattern = regex_lite::Regex::new(r"\(Side\) [0-9a-f-]+")?;
     // Both pane footers should fit the same way on Unix and Windows.
     std::fs::write(
         &app.local_settings.user_config_path,
@@ -4545,7 +4545,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let (panel, _) = wide.rsplit_once('\n').expect("split frame has a footer");
     assert_app_snapshot!(
         "single_side_chat",
-        side_name_pattern.replace_all(panel, "(Side) SIDE_ID…")
+        side_name_pattern.replace_all(panel, "(Side) SIDE_ID")
     );
 
     let size = Size::new(/*width*/ 100, /*height*/ 18);
@@ -4607,7 +4607,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 .filter_map(|line| line.split_once('│').map(|(_, sidebar)| sidebar.trim_end()))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            "(Side) SIDE_ID…"
+            "(Side) SIDE_ID"
         )
     );
     let sidebar_x = app.conversation_frame.panel_area().unwrap().x;
@@ -4756,7 +4756,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     }
     assert_app_snapshot!(
         "hide_and_reopen_side_conversation",
-        side_name_pattern.replace_all(&frames.join("\n\n"), "(Side) SIDE_ID…")
+        side_name_pattern.replace_all(&frames.join("\n\n"), "(Side) SIDE_ID")
     );
 
     // The parent is browsing a saved prompt and the child has a selection.
@@ -5054,7 +5054,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let panes = format!("Zoomed\n{zoomed}\nRestored\n{restored}\nEqualized\n{equalized}");
     assert_app_snapshot!(
         "keyboard_pane_widths",
-        side_name_pattern.replace_all(&panes, "(Side) SIDE_ID…")
+        side_name_pattern.replace_all(&panes, "(Side) SIDE_ID")
     );
     assert_eq!(divider_at(&tui, 0), 99);
 
@@ -5414,7 +5414,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let header = frame.lines().next().unwrap().split_once('│').unwrap().1;
     assert_app_snapshot!(
         "side_chat_tabs",
-        side_name_pattern.replace_all(header.trim_end(), "(Side) SIDE_ID…")
+        side_name_pattern.replace_all(header.trim_end(), "(Side) SIDE_ID")
     );
     let owner = app
         .app_server_backend_id
@@ -5426,8 +5426,9 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     assert!(app.backend_registry.observe(owner, parent_thread_id));
     let frame = side_frame(&mut app, &mut tui, even)?;
     let header = frame.lines().next().unwrap().split_once('│').unwrap().1;
+    let tabs = header.split_inclusive('×').take(2).collect::<String>();
     insta::assert_snapshot!(
-        header.split_inclusive('×').take(2).collect::<String>(),
+        side_name_pattern.replace_all(&tabs, "(Side) SIDE_ID"),
         @" ☁︎ Investigate …×  ☁︎ Fix cache    ×"
     );
     keys!(prefix, chooser_key);
@@ -5436,12 +5437,12 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         .lines()
         .skip(1)
         .filter_map(|line| line.split_once('│').map(|(_, pane)| pane))
-        .filter(|pane| pane.contains("Investigate rendering") || pane.contains("Fix cache"))
+        .filter(|pane| side_name_pattern.is_match(pane) || pane.contains("Fix cache"))
         .map(|pane| pane.trim().trim_start_matches(['›', '○', ' ']))
         .filter(|pane| pane.starts_with("☁︎"))
         .collect::<Vec<_>>()
         .join("\n");
-    insta::assert_snapshot!(labels, @"
+    insta::assert_snapshot!(side_name_pattern.replace_all(&labels, "(Side) SIDE_ID"), @"
     ☁︎ Investigate rendering
     ☁︎ Fix cache
     ");
