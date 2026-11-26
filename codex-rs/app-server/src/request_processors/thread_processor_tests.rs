@@ -1360,12 +1360,15 @@ mod thread_processor_behavior_tests {
         let second = start("second").await?;
         let mut command_events = Vec::new();
         let mut next_message = async |stage: &str| loop {
-            if let OutgoingEnvelope::ToConnection { message, .. } =
-                tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
-                    .await
-                    .expect(stage)
-                    .expect("listener closed")
+            if let OutgoingEnvelope::ToConnections {
+                connection_ids,
+                message,
+            } = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
+                .await
+                .expect(stage)
+                .expect("listener closed")
             {
+                assert_eq!(connection_ids, [connection_id]);
                 if let OutgoingMessage::AppServerNotification(envelope) = &message {
                     match &envelope.notification {
                         ServerNotification::ItemStarted(n)

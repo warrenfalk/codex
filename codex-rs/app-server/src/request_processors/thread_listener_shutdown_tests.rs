@@ -150,21 +150,20 @@ async fn late_command_cancellation_reaches_the_current_subscriber() -> Result<()
 
     let recipient = tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
         while let Some(message) = messages.recv().await {
-            if let OutgoingEnvelope::ToConnection {
-                connection_id,
+            if let OutgoingEnvelope::ToConnections {
+                connection_ids,
                 message: OutgoingMessage::AppServerNotification(notification),
-                ..
             } = message
                 && let ServerNotification::ItemCompleted(event) = notification.notification
                 && event.item.id() == "late-command"
             {
-                return Ok(connection_id);
+                return Ok(connection_ids);
             }
         }
         anyhow::bail!("missing late command completion")
     })
     .await??;
-    assert_eq!(recipient, resumed);
+    assert_eq!(recipient, [resumed]);
     Ok(())
 }
 
@@ -658,12 +657,22 @@ async fn revert_settles_interrupts_before_replacing_a_runtime() -> Result<()> {
         .await?;
     let thread_id = test.session_configured.thread_id;
     let (processor, mut outgoing_rx) = test_processor(&test).await?;
+    let connection_id = ConnectionId(1);
     // Keep transport flowing, retaining every reply and turn boundary in client-visible order.
     let (observed_tx, mut observed_rx) = mpsc::unbounded_channel();
     let collector = tokio::spawn(async move {
         while let Some(envelope) = outgoing_rx.recv().await {
-            let OutgoingEnvelope::ToConnection { message, .. } = envelope else {
-                continue;
+            let message = match envelope {
+                OutgoingEnvelope::ToConnection {
+                    connection_id: target,
+                    message,
+                    ..
+                } if target == connection_id => message,
+                OutgoingEnvelope::ToConnections {
+                    connection_ids,
+                    message,
+                } if connection_ids == [connection_id] => message,
+                _ => continue,
             };
             let relevant = match &message {
                 OutgoingMessage::Response(_) | OutgoingMessage::Error(_) => true,
@@ -678,7 +687,6 @@ async fn revert_settles_interrupts_before_replacing_a_runtime() -> Result<()> {
             }
         }
     });
-    let connection_id = ConnectionId(1);
     processor
         .connection_initialized(connection_id, ConnectionCapabilities::default())
         .await;

@@ -228,7 +228,15 @@ async fn interrupt_reply_waits_for_the_requested_turn(queued: bool) -> anyhow::R
     let state = processor.thread_state_manager.thread_state(thread_id).await;
     let outgoing = ThreadScopedOutgoingMessageSender::new(outgoing, vec![connection_id], thread_id);
     let mut receive = || match rx.try_recv().expect("terminal event already processed") {
-        OutgoingEnvelope::ToConnection { message, .. } => message,
+        OutgoingEnvelope::ToConnection {
+            connection_id: target,
+            message,
+            ..
+        } if target == connection_id => message,
+        OutgoingEnvelope::ToConnections {
+            connection_ids,
+            message,
+        } if connection_ids == [connection_id] => message,
         other => panic!("unexpected outgoing message {other:?}"),
     };
     for (turn_id, msg, reply, status) in [
