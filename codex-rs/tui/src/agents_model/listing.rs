@@ -80,6 +80,7 @@ pub(super) async fn list(
                     parent_thread_id: None,
                     ancestor_thread_id: None,
                     attached_to_thread_id: None,
+                    included_thread_ids: None,
                     excluded_thread_ids: None,
                 },
             },
