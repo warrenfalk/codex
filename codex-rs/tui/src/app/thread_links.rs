@@ -101,8 +101,7 @@ pub(super) async fn open_thread_link(
                 return Ok(AppRunControl::Continue);
             }
         }
-        app.select_agent_thread_and_discard_side(tui, app_server, thread_id)
-            .await?;
+        app.select_agent_thread(tui, app_server, thread_id).await?;
     }
     Ok(AppRunControl::Continue)
 }

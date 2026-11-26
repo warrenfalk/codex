@@ -30,6 +30,7 @@ async fn side_fork_history_survives_server_restart_as_normal_fork() -> Result<()
         .sidebar_fork(
             settings.clone(),
             config.clone(),
+            /*workspace_roots*/ None,
             parent_id,
             /*selected_profile*/ None,
             SideChatStorage::Temporary,
@@ -118,6 +119,7 @@ async fn side_fork_history_survives_server_restart_as_normal_fork() -> Result<()
                 current_account_only: true,
                 cursor: None,
                 limit: None,
+                included_thread_ids: None,
                 excluded_thread_ids: None,
                 sort_key: None,
                 sort_direction: None,
