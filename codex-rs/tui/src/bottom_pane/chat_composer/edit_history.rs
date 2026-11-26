@@ -94,11 +94,11 @@ impl EditHistory {
             .iter()
             .map(ComposerDraft::history_bytes)
             .sum::<usize>();
-        while stack.len() > 1 && (stack.len() > MAX_UNDO_STEPS || bytes > MAX_UNDO_BYTES) {
-            bytes -= stack
-                .pop_front()
-                .expect("multiple draft snapshots")
-                .history_bytes();
+        while stack.len() > 1
+            && (stack.len() > MAX_UNDO_STEPS || bytes > MAX_UNDO_BYTES)
+            && let Some(snapshot) = stack.pop_front()
+        {
+            bytes -= snapshot.history_bytes();
         }
     }
 }
