@@ -63,12 +63,27 @@ Cargo's build profiles, which control compilation and debug information.
    Build only missing required helpers with `cargo build -p <helper-crate>
    --bin <helper-name>` in the same shell, target directory, feature configuration,
    and compatible Cargo profile. Verify that the launched binary is the current
-   one. Use the concrete baseline examples below only when that release needs them.
+   one. Batch missing helpers that share those settings in one build. For the
+   v0.172.0 package-tools checkpoint, the four required helpers were:
+
+   ```bash
+   cargo build -p codex-bwrap --bin bwrap \
+     -p codex-code-mode-host --bin codex-code-mode-host \
+     -p codex-message-board-mcp --bin codex-message-board-mcp \
+     -p codex-rmcp-client --bin test_stdio_server
+   ```
+
    Rebuilding a helper after cache cleanup does not restore its resource layout:
    restore and verify required links too. For v0.169.0, sandboxed exec tests with
    a restricted PATH require `target/debug/codex-resources/bwrap` to resolve to
    the prepared `target/debug/bwrap`, even when other sandbox tests find bwrap
    on the development shell's PATH.
+   For the v0.172.0 explicit Code Mode host override probe, verify that the real
+   gRPC host is executable next to the test executable. In the debug layout,
+   `target/debug/deps/codex-code-mode-host` resolves to
+   `target/debug/codex-code-mode-host`. Keep that sibling in place for the
+   regression probe and the fix verification, so the failing run can distinguish
+   an ignored override from a missing default host.
 4. Run a small behavioral probe to verify helper discovery and fixture paths;
    an early return for a missing binary does not count as coverage. Then run the
    planned checkpoint tests. Reuse their build artifacts for the final suite.
@@ -234,6 +249,7 @@ full suite; a runner that fixes TLS tests can still break unrelated integration 
 Use a separate worktree at the target tag and a separate Cargo target directory.
 Record any necessary lockfile reconciliation separately from source changes.
 Match toolchain, features, profile, shell/sandbox fixture, and relevant environment.
+Reuse the verified Bash, Zsh, and Git fixture when comparing shell behavior.
 If package selection must differ, record and assess the resulting feature differences.
 
 Build the helpers that the selected tests actually launch. In v0.155.1, a narrow

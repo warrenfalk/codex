@@ -243,6 +243,13 @@ Do not use an entire workspace suite to discover missing tools or a broken runne
   delete the whole target or alternate profiles as a routine troubleshooting step.
   Remove replay-specific build caches after final validation as described in
   [After finishing](#after-finishing).
+- Prefer an already warm affected-package graph for intermediate checkpoints.
+  Schedule the complete workspace test build after the last planned Rust source
+  or test-fixture change, then keep that graph warm for the unfiltered suite and
+  focused reruns. Run deciding probes and checkpoints when required by the queue.
+  In v0.172.0, preparing and running the first full-graph checkpoint took
+  26.6 minutes, with 48 seconds of test execution. A later one-file test change
+  took another eight minutes to validate.
 - Use the persistent `codex-rs/target` directory by default, or the user's chosen
   persistent `CARGO_TARGET_DIR`. Do not recreate an old `/tmp` symlink or override
   that choice from a previous replay's launcher. Temporary paths in historical
@@ -252,8 +259,15 @@ Do not use an entire workspace suite to discover missing tools or a broken runne
 - Check free disk and available RAM before expensive commands. Choose Cargo/Nix
   concurrency from observed compiler memory use early; do not retain a temporary
   two-job limit for the entire update after resource pressure has passed. Recheck
-  headroom at checkpoints. Run the supplied `personal/cleanup-target-incremental`
-  when needed, with no build using that target, before an out-of-space failure.
+  headroom at checkpoints. Estimate additional space from a comparable build
+  before broadening the graph. The first v0.172.0 full-graph checkpoint consumed
+  about 131 GiB, and its frontend Nix build used about 20 GiB at the lowest
+  observed free-space point. When more room is needed, resolve the selected
+  target path and verify that no process is using it. Reclaim stale incremental
+  directories from completed checkpoints while keeping compiled binaries,
+  dependency artifacts, and the current graph's incremental data. Use
+  `personal/cleanup-target-incremental` if available and scoped to the intended
+  cache. Record the space reclaimed before starting the next build.
 - Serialize Cargo commands sharing a target directory. Parallelize independent
   reads and analysis while builds run. Use separate targets and a resource budget
   for genuinely concurrent builds; duplicate cold builds can erase the benefit.
@@ -435,7 +449,11 @@ Look for replay-specific holes that are easy to miss:
 
 When a snapshot test fails, do not "fix" it by accepting a `.snap.new` whose meaningful change is only `assertion_line:`. Review the rendered snapshot body first. If the body change is intentional, keep the body change while preserving the snapshot header policy: remove `assertion_line:` from a newly added snapshot before staging it, do not add `assertion_line:` to an existing snapshot that does not already have it, and do not change or remove an existing `assertion_line:` line unless the user explicitly asked for snapshot-header cleanup. If the diff is only `assertion_line:`, discard the snapshot change entirely instead of perpetuating later merge conflicts.
 
-Expect replayed UI commits to cause snapshot churn occasionally. Treat that as data, not as a surprise. Review the snapshot body quickly, decide whether it matches the replayed intent, and then either accept it or reject it deliberately instead of letting snapshot uncertainty slow down the whole replay.
+When generated snapshot bodies conflict, retain the target base's bodies as
+the starting point and generate proposals from the merged code using warm test
+binaries and the smallest relevant test filter. Review the exact rendered
+changes and accept only those that match the replayed behavior. Rerun the
+selection with ordinary snapshot assertions after accepting the proposals.
 
 ### 4. Make the smallest compatibility fixes
 
@@ -965,6 +983,15 @@ estimates, and include any prerequisite ordering changes established by deferred
 checks. Recommend retaining useful updates to these instructions alongside the
 replayed history. Recommendations do not retroactively waive this run's checks
 or authorize history rewriting.
+
+Record reliability improvements that require changes to the tests as separate
+maintenance. In v0.172.0, the live marketplace import took 57.4 seconds against
+a 60-second limit. A deterministic transport fixture could cover its functional
+assertions while a separate live check verifies the external integration. Two
+shell proxy cases timed out in the full suite and passed on focused reruns.
+Their two-second event deadline and five-second command timeout merit
+investigation. Preserve the original result and leave the cause open until
+there is evidence for it.
 
 Confirm at the end:
 
