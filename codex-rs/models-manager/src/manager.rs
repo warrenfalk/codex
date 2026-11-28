@@ -9,10 +9,11 @@ use crate::catalog::SelectedCatalog;
 use crate::collaboration_mode_presets::builtin_collaboration_mode_presets;
 use crate::config::ModelsManagerConfig;
 use crate::model_info;
+use crate::model_info::retain_trusted_inference_profile_models;
 use chrono::DateTime;
 use chrono::Utc;
 use codex_http_client::HttpClientFactory;
-use codex_inference_profiles::KIMI_K3_MODEL_ID;
+use codex_inference_profiles::inference_profile_for_model;
 use codex_login::AuthManager;
 use codex_protocol::auth::AuthMode;
 use codex_protocol::config_types::CollaborationModeMask;
@@ -912,7 +913,7 @@ impl OpenAiModelsManager {
         let mut refreshed_models = models.clone();
         if matches!(self.catalog_source, CatalogSource::Default) {
             // Refresh notifications must not let remote metadata normalize a trusted profile.
-            refreshed_models.retain(|model| model.slug != KIMI_K3_MODEL_ID);
+            refreshed_models.retain(|model| inference_profile_for_model(&model.slug).is_none());
         }
         let refreshed = Arc::new(RefreshedModelCatalog {
             identity: identity.clone(),
@@ -1007,7 +1008,9 @@ impl OpenAiModelsManager {
         }
         if matches!(self.catalog_source, CatalogSource::Default) {
             retain_trusted_inference_profile_models(&mut entry.models);
-            catalog.provider_model_ids.remove(KIMI_K3_MODEL_ID);
+            catalog
+                .provider_model_ids
+                .retain(|id| inference_profile_for_model(id).is_none());
         }
         *current = catalog;
         true
@@ -1166,11 +1169,6 @@ impl ModelsManager for StaticModelsManager {
 
 fn load_remote_models_from_file() -> Result<Vec<ModelInfo>, std::io::Error> {
     Ok(crate::bundled_models_response()?.models)
-}
-
-fn retain_trusted_inference_profile_models(models: &mut Vec<ModelInfo>) {
-    models.retain(|model| model.slug != KIMI_K3_MODEL_ID);
-    models.push(model_info::kimi_k3_model_info());
 }
 
 fn default_model_from_available(available: Vec<ModelPreset>) -> String {

@@ -5,6 +5,15 @@ The adapter exposes streaming Responses HTTP on loopback and streams inference t
 Google's public GenerateContent API. A Codex custom provider can use this route alongside
 its other providers.
 
+- Gemini 4 Neon appears in the built-in model picker and can be selected with
+  `-m gemini-4-neon`. Selecting it starts a session-owned adapter that reads
+  `GEMINI_API_KEY` from `~/.gemini-codex`. Missing credentials reject selection with
+  instructions. A saved Neon thread recreates its adapter on resume.
+- A remote catalog cannot replace the built-in Neon row or change its capabilities.
+  Model-provider requirements apply before the adapter starts. Gemini thought replay stays
+  scoped to Neon routes when the user switches models.
+- When a model switch requires compaction before entering Gemini, the previous model
+  creates a text summary that Gemini can use as context.
 - Codex owns the conversation, tool execution, approvals, retries, and local compaction.
   A saved Neon conversation can resume through a fresh adapter with the same endpoint
   and credentials. The adapter alone receives the API key.

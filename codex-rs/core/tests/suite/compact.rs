@@ -6,6 +6,7 @@ use codex_core::compact::SUMMARY_PREFIX;
 use codex_core::config::Config;
 use codex_features::Feature;
 use codex_history::RolloutItem;
+use codex_inference_profiles::GEMINI_STANDALONE_MODEL_ID;
 use codex_login::CodexAuth;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::built_in_model_providers;
@@ -3068,13 +3069,14 @@ async fn pre_sampling_compact_runs_on_switch_to_smaller_context_model() {
     );
 }
 
+#[test_case::test_case("gpt-5.2"; "local_provider")]
+#[test_case::test_case(GEMINI_STANDALONE_MODEL_ID; "gemini_from_openai")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pre_sampling_compact_runs_when_comp_hash_changes() {
+async fn pre_sampling_compact_runs_when_comp_hash_changes(next_model: &str) {
     skip_if_no_network!();
 
     let server = MockServer::start().await;
     let previous_model = "gpt-5.4";
-    let next_model = "gpt-5.2";
 
     let models_mock = mount_models_once(
         &server,
@@ -3106,7 +3108,11 @@ async fn pre_sampling_compact_runs_when_comp_hash_changes() {
     )
     .await;
 
-    let model_provider = non_openai_model_provider(&server);
+    let model_provider = if next_model == GEMINI_STANDALONE_MODEL_ID {
+        openai_model_provider(&server)
+    } else {
+        non_openai_model_provider(&server)
+    };
     let mut builder = test_codex()
         .with_auth(CodexAuth::create_dummy_chatgpt_auth_for_testing())
         .with_model(previous_model)
@@ -3152,6 +3158,12 @@ async fn pre_sampling_compact_runs_when_comp_hash_changes() {
         &requests[2].body_json(),
         previous_model,
         next_model,
+    );
+    assert!(
+        requests[2]
+            .body_json()
+            .to_string()
+            .contains("COMP_HASH_SUMMARY")
     );
 }
 

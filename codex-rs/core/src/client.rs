@@ -25,6 +25,8 @@
 //! WebSocket prewarm is treated as the first websocket connection attempt for a turn. If it
 //! fails, normal stream retry/fallback logic handles recovery on the same turn.
 
+use codex_inference_profiles::GEMINI_REPLAY_PREFIX;
+use codex_inference_profiles::is_gemini_adapter_model;
 use codex_login::AuthOwner;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1297,6 +1299,17 @@ impl ModelClient {
         include_internal: bool,
     ) -> Result<ResponsesApiRequest> {
         let mut input = prompt.get_formatted_input_for_request(model_info);
+        let is_openai = self.state.provider.info().is_openai();
+        // Only the Gemini adapter can interpret its saved, provider-specific thought layout.
+        if is_openai || !is_gemini_adapter_model(&model_info.slug) {
+            input.retain(|item| {
+                !matches!(
+                    item,
+                    ResponseItem::Reasoning { encrypted_content: Some(content), .. }
+                        if content.starts_with(GEMINI_REPLAY_PREFIX)
+                )
+            });
+        }
         if !self.reasoning_effort_override_enabled(model_info) {
             // Unsupported models and disabled overrides must also accept saved history.
             // Filter only the request copy; persisted history remains unchanged.
@@ -1314,7 +1327,6 @@ impl ModelClient {
                 }
             });
         }
-        let is_openai = self.state.provider.info().is_openai();
         // These prompt-only items are rebuilt on every request. Hash their visible payloads
         // within the thread so retries and resumed sessions preserve their identity.
         let prefix_namespace = Uuid::new_v5(

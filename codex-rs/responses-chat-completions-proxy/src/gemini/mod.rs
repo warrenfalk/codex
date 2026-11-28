@@ -22,7 +22,8 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time::timeout;
 
-const REPLAY_PREFIX: &str = "codex-gemini-generate-content-v1:";
+pub const GEMINI_REPLAY_PREFIX: &str = "codex-gemini-generate-content-v1:";
+use GEMINI_REPLAY_PREFIX as REPLAY_PREFIX;
 const MAX_REPLAY_BYTES: usize = 32 * 1024;
 const MAX_STREAM_EVENT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;

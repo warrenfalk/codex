@@ -14,6 +14,7 @@ pub use config::BackendCapabilities;
 pub use config::PromptCacheKeyPolicy;
 pub use config::ProxyConfig;
 pub use config::ReasoningContentPolicy;
+pub use gemini::GEMINI_REPLAY_PREFIX;
 
 use anyhow::Context;
 use axum::Router;
@@ -111,6 +112,17 @@ async fn serve_with_protocol(
 }
 
 pub fn start_embedded(config: ProxyConfig) -> anyhow::Result<EmbeddedProxy> {
+    start_embedded_with_protocol(config, UpstreamProtocol::Chat)
+}
+
+pub fn start_embedded_gemini(config: ProxyConfig) -> anyhow::Result<EmbeddedProxy> {
+    start_embedded_with_protocol(config, UpstreamProtocol::Gemini)
+}
+
+fn start_embedded_with_protocol(
+    config: ProxyConfig,
+    protocol: UpstreamProtocol,
+) -> anyhow::Result<EmbeddedProxy> {
     let runtime = tokio::runtime::Handle::try_current()
         .context("the embedded proxy requires an active Tokio runtime")?;
     let address = SocketAddr::new(config.listen_address, config.port);
@@ -124,7 +136,7 @@ pub fn start_embedded(config: ProxyConfig) -> anyhow::Result<EmbeddedProxy> {
     let address = listener
         .local_addr()
         .context("failed to read embedded proxy address")?;
-    let app = router(config)?;
+    let app = router_with_protocol(config, protocol)?;
     let task = runtime.spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             eprintln!("embedded responses-chat-completions proxy failed: {error}");

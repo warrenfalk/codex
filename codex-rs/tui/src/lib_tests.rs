@@ -12,6 +12,7 @@ use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::ThreadStartParams;
 use codex_app_server_protocol::ThreadStartResponse;
 use codex_app_server_protocol::Turn;
+use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
 use codex_inference_profiles::KIMI_K3_MODEL_ID;
 use codex_utils_absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
@@ -1477,19 +1478,21 @@ pub(crate) mod test_backend;
 pub(crate) mod test_support;
 
 #[tokio::test]
-async fn kimi_profile_skips_openai_login() -> std::io::Result<()> {
+async fn local_profiles_skip_openai_login() -> std::io::Result<()> {
     let temp_dir = TempDir::new()?;
     let mut config = build_config(&temp_dir).await?;
-    config.model = Some(KIMI_K3_MODEL_ID.to_string());
     let account = GetAccountResponse {
         account: None,
         user_id: None,
         requires_openai_auth: true,
         workspace_routing: None,
     };
-    assert!(!should_show_login_screen(
-        LoginStatus::NotAuthenticated,
-        requires_openai_login(&config, &account)
-    ));
+    for model in [KIMI_K3_MODEL_ID, GEMINI_4_NEON_MODEL_ID] {
+        config.model = Some(model.to_string());
+        assert!(!should_show_login_screen(
+            LoginStatus::NotAuthenticated,
+            requires_openai_login(&config, &account)
+        ));
+    }
     Ok(())
 }

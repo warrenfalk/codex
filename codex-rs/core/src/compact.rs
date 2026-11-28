@@ -307,7 +307,11 @@ async fn run_compact_task_inner_impl(
     let mut capacity_retry = crate::capacity_retry::CapacityRetryState::default();
     // Reuse one client session so turn-scoped state (sticky routing and websocket incremental
     // request tracking) survives retries within this compact turn.
-    let mut client_session = sess.services.model_client.new_session();
+    let mut client_session = sess
+        .services
+        .model_client
+        .for_provider(Arc::clone(&turn_context.provider))
+        .new_session();
     let compaction_response = loop {
         // Clone is required because of the loop
         let mut turn_input = history

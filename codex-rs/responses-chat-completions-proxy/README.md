@@ -84,9 +84,12 @@ Codex must remain configured with `wire_api = "responses"`. Do not add a Chat wi
 
 ### Gemini 4 Neon
 
-Start the same executable in native Google GenerateContent mode. In this example the key
-file contains one `GEMINI_API_KEY=...` line. The launching shell gives the key only to the
-adapter process.
+Select **Gemini 4 Neon** in the Codex model picker, or launch Codex with
+`-m gemini-4-neon`. The built-in profile starts a session-owned adapter and reads
+`GEMINI_API_KEY` from `~/.gemini-codex`.
+
+For a standalone proxy, start the same executable in native Google GenerateContent mode.
+The launching shell gives the key only to the adapter process.
 
 ```bash
 GEMINI_API_KEY="$(sed -n 's/^GEMINI_API_KEY=//p' "$HOME/.gemini-codex")" \
@@ -100,7 +103,7 @@ GEMINI_API_KEY="$(sed -n 's/^GEMINI_API_KEY=//p' "$HOME/.gemini-codex")" \
 Use this Codex configuration with the adapter running:
 
 ```toml
-model = "gemini-4-neon"
+model = "gemini-4-neon-local"
 model_provider = "gemini-local"
 model_context_window = 1048576
 model_reasoning_effort = "high"
@@ -114,7 +117,8 @@ wire_api = "responses"
 supports_websockets = false
 ```
 
-The model in the GenerateContent URL selects the upstream model. Use a custom model
+The local model alias selects the standalone route. The model in the GenerateContent URL
+selects the upstream model. Use a custom model
 catalog to advertise optional Codex capabilities such as image input, parallel tools,
 or freeform patching. Gemini decides when to batch calls. Gemini mode supports `low`,
 `medium`, `high`, and `xhigh` thinking levels. It uses native function declarations,

@@ -185,13 +185,14 @@ fn test_codex_for_proxy(address: SocketAddr) -> TestCodexBuilder {
     provider.request_max_retries = Some(0);
     provider.stream_max_retries = Some(1);
     test_codex()
+        .with_model("gemini-4-neon-local")
         .with_config(move |config| {
             config.base_instructions = Some("Use the requested tool, then answer.".to_string());
             config.model_provider = provider;
             config.update_plan_enabled = true;
             assert!(config.web_search_mode.set(WebSearchMode::Disabled).is_ok());
         })
-        .with_model_info_override("gpt-5.5", |model| {
+        .with_model_info_override("gemini-4-neon-local", |model| {
             model.shell_type = ConfigShellToolType::Disabled;
             model.supports_reasoning_summary_parameter = false;
             model.support_verbosity = false;

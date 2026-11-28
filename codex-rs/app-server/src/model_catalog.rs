@@ -8,7 +8,7 @@ use codex_config::ConfigLayerStack;
 use codex_core::ThreadManager;
 use codex_core::config::Config;
 use codex_features::Feature;
-use codex_inference_profiles::KIMI_K3_MODEL_ID;
+use codex_inference_profiles::inference_profile_for_model;
 use codex_model_provider_info::OPENAI_PROVIDER_ID;
 use codex_models_manager::ModelOrigin;
 use codex_models_manager::manager::RefreshStrategy;
@@ -159,7 +159,8 @@ impl ModelCatalog {
                 || config.model_provider.model_catalog_url.is_some())
             && catalog.iter().all(|entry| {
                 entry.origin == ModelOrigin::Provider
-                    || (entry.origin == ModelOrigin::Bundled && entry.slug == KIMI_K3_MODEL_ID)
+                    || (entry.origin == ModelOrigin::Bundled
+                        && inference_profile_for_model(&entry.slug).is_some())
             });
         let positions = use_catalog_order.then(|| {
             catalog

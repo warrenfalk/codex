@@ -14,7 +14,9 @@ use codex_protocol::openai_models::WebSearchToolType;
 use codex_protocol::openai_models::default_input_modalities;
 
 use crate::config::ModelsManagerConfig;
+use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
 use codex_inference_profiles::KIMI_K3_MODEL_ID;
+use codex_inference_profiles::inference_profile_for_model;
 use codex_utils_output_truncation::approx_bytes_for_tokens;
 use tracing::warn;
 
@@ -129,6 +131,53 @@ pub fn kimi_k3_model_info() -> ModelInfo {
     model.comp_hash = Some("kimi-k3".to_string());
     model.input_modalities = vec![InputModality::Text, InputModality::Image];
     model
+}
+
+pub fn gemini_4_neon_model_info() -> ModelInfo {
+    let mut model = base_model_info(GEMINI_4_NEON_MODEL_ID);
+    model.display_name = "Gemini 4 Neon".to_string();
+    model.description = Some("Google Gemini model with a 1M-token context window.".to_string());
+    model.default_reasoning_level = Some(ReasoningEffort::High);
+    model.supported_reasoning_levels = [
+        (
+            ReasoningEffort::Low,
+            "Fast responses for straightforward tasks",
+        ),
+        (
+            ReasoningEffort::Medium,
+            "Balanced reasoning for coding and tool use",
+        ),
+        (
+            ReasoningEffort::High,
+            "Deeper reasoning for multi-step tasks",
+        ),
+        (
+            ReasoningEffort::XHigh,
+            "Extra reasoning for the most complex tasks",
+        ),
+    ]
+    .into_iter()
+    .map(|(effort, description)| ReasoningEffortPreset {
+        effort,
+        description: description.to_string(),
+    })
+    .collect();
+    model.visibility = ModelVisibility::List;
+    model.priority = 51;
+    model.supports_reasoning_summary_parameter = false;
+    model.default_reasoning_summary = ReasoningSummary::None;
+    model.apply_patch_tool_type = Some(ApplyPatchToolType::Freeform);
+    model.truncation_policy = TruncationPolicyConfig::tokens(/*limit*/ 10_000);
+    model.context_window = Some(1_048_576);
+    model.max_context_window = Some(1_048_576);
+    model.comp_hash = Some(GEMINI_4_NEON_MODEL_ID.to_string());
+    model.input_modalities = vec![InputModality::Text, InputModality::Image];
+    model
+}
+
+pub(crate) fn retain_trusted_inference_profile_models(models: &mut Vec<ModelInfo>) {
+    models.retain(|model| inference_profile_for_model(&model.slug).is_none());
+    models.extend([kimi_k3_model_info(), gemini_4_neon_model_info()]);
 }
 
 fn base_model_info(slug: &str) -> ModelInfo {

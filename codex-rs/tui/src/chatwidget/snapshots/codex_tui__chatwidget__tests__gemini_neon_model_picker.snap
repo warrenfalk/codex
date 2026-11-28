@@ -1,0 +1,10 @@
+---
+source: tui/src/chatwidget/tests/model_picker_tests.rs
+expression: popup
+---
+  Select Model and Effort
+
+
+› 1. Gemini 4 Neon  Google Gemini model with a 1M-token context window.
+
+  enter select · esc back

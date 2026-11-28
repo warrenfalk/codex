@@ -20,7 +20,7 @@ pub fn bundled_models_response()
     let mut response = serde_json::from_str::<codex_protocol::openai_models::ModelsResponse>(
         include_str!("../models.json"),
     )?;
-    response.models.push(model_info::kimi_k3_model_info());
+    model_info::retain_trusted_inference_profile_models(&mut response.models);
     Ok(response)
 }
 

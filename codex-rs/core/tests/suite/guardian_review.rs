@@ -30,6 +30,7 @@ use codex_login::AuthHeaders;
 use codex_login::CodexAuth;
 use codex_models_manager::ModelOrigin;
 use codex_models_manager::manager::RefreshStrategy;
+use codex_models_manager::model_info::gemini_4_neon_model_info;
 use codex_models_manager::model_info::kimi_k3_model_info;
 use codex_otel::MetricsClient;
 use codex_otel::MetricsConfig;
@@ -1773,7 +1774,7 @@ async fn guardian_reviews_delayed_and_new_actions_after_catalog_refresh() -> Res
         .await?;
     let models_manager = test.thread_manager.get_models_manager();
     let mut expected_models = catalog.models.clone();
-    expected_models.push(kimi_k3_model_info());
+    expected_models.extend([kimi_k3_model_info(), gemini_4_neon_model_info()]);
     assert_eq!(models_manager.get_remote_models().await, expected_models);
     let mut events = Vec::new();
     for (call_id, marker) in [("captured-action", "action-a"), ("new-action", "action-b")] {
@@ -1847,7 +1848,9 @@ async fn guardian_reviews_delayed_and_new_actions_after_catalog_refresh() -> Res
     });
     mount_models_once(&server, catalog.clone()).await;
     let mut expected_catalog = catalog;
-    expected_catalog.models.push(kimi_k3_model_info());
+    expected_catalog
+        .models
+        .extend([kimi_k3_model_info(), gemini_4_neon_model_info()]);
     assert_eq!(
         models_manager
             .raw_model_catalog(

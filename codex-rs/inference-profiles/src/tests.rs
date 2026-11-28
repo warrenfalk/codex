@@ -91,3 +91,49 @@ fn kimi_profile_reports_actionable_missing_credentials() {
         )
     );
 }
+
+#[tokio::test]
+async fn gemini_uses_its_own_credential_and_loopback_endpoint() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let file = temp.path().join("gemini.env");
+    let runtime =
+        InferenceProfileRuntime::with_credential_file(InferenceProfile::Gemini4Neon, &file);
+    let baseline = ModelProviderInfo::default();
+    assert!(matches!(
+        runtime.resolve_provider(GEMINI_4_NEON_MODEL_ID, "openai", &baseline, Some("openai")),
+        Err(InferenceProfileError::RequiredProvider { selected, .. }) if selected == GEMINI_PROVIDER_ID
+    ));
+    assert!(matches!(
+        runtime.resolve_provider(
+            GEMINI_4_NEON_MODEL_ID,
+            "openai",
+            &baseline,
+            /*required_provider*/ None
+        ),
+        Err(InferenceProfileError::MissingGeminiCredential)
+    ));
+    std::fs::write(&file, "GEMINI_API_KEY=test-key\n")?;
+    let first = runtime.resolve_provider(
+        GEMINI_4_NEON_MODEL_ID,
+        "openai",
+        &baseline,
+        Some(GEMINI_PROVIDER_ID),
+    )?;
+    let second = runtime.resolve_provider(
+        GEMINI_4_NEON_MODEL_ID,
+        "openai",
+        &baseline,
+        /*required_provider*/ None,
+    )?;
+    assert_eq!(first.profile, Some(InferenceProfile::Gemini4Neon));
+    assert_eq!(first.id, GEMINI_PROVIDER_ID);
+    assert_eq!(first.info, second.info);
+    assert!(
+        first
+            .info
+            .base_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("http://127.0.0.1:"))
+    );
+    Ok(())
+}

@@ -4,6 +4,15 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]
+async fn model_picker_shows_gemini_neon() {
+    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
+    let model = codex_models_manager::model_info::gemini_4_neon_model_info();
+    chat.open_model_popup_with_presets(vec![ModelPreset::from(model)]);
+    let popup = render_bottom_popup(&chat, /*width*/ 80);
+    assert_chatwidget_snapshot!("gemini_neon_model_picker", popup);
+}
+
+#[tokio::test]
 async fn model_picker_compact_hint_and_actions_follow_configured_bindings() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
     let mut keymap = crate::keymap::RuntimeKeymap::defaults();

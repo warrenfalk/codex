@@ -30,6 +30,9 @@ use codex_features::RuntimeAuthMode;
 use codex_history::HistoryInitialization;
 use codex_http_client::HttpClientFactory;
 use codex_http_client::OutboundProxyPolicy;
+use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
+use codex_inference_profiles::GEMINI_REPLAY_PREFIX;
+use codex_inference_profiles::GEMINI_STANDALONE_MODEL_ID;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth::AgentIdentityAuthPolicy;
@@ -562,6 +565,59 @@ fn test_model_info() -> ModelInfo {
         "experimental_supported_tools": []
     }))
     .expect("deserialize test model info")
+}
+
+#[test]
+fn gemini_thought_layout_is_excluded_from_other_models() -> anyhow::Result<()> {
+    let layout: ResponseItem = serde_json::from_value(json!({
+        "type": "reasoning",
+        "summary": [],
+        "encrypted_content": format!("{GEMINI_REPLAY_PREFIX}[]"),
+    }))?;
+    let message: ResponseItem = serde_json::from_value(json!({
+        "type": "message", "role": "user",
+        "content": [{"type": "input_text", "text": "Continue"}],
+    }))?;
+    let prompt = Prompt {
+        input: vec![layout.clone(), message.clone()],
+        base_instructions: BaseInstructions {
+            text: String::new(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let client = test_model_client(SessionSource::Cli);
+    let metadata = test_responses_metadata_for_client(
+        &client,
+        /*turn_id*/ None,
+        format!("{}:0", client.state.thread_id),
+        /*parent_thread_id*/ None,
+        TestCodexResponsesRequestKind::Turn,
+    );
+    for (slug, expected) in [
+        (
+            GEMINI_4_NEON_MODEL_ID,
+            vec![layout.clone(), message.clone()],
+        ),
+        (GEMINI_STANDALONE_MODEL_ID, vec![layout, message.clone()]),
+        ("gpt-test", vec![message]),
+    ] {
+        let model = ModelInfo {
+            slug: slug.to_string(),
+            ..test_model_info()
+        };
+        let request = client.build_responses_request(
+            &prompt,
+            &model,
+            /*effort*/ None,
+            codex_protocol::config_types::ReasoningSummary::None,
+            /*service_tier*/ None,
+            &metadata,
+            /*include_internal*/ false,
+        )?;
+        assert_eq!(request.input, expected, "{slug}");
+    }
+    Ok(())
 }
 
 fn output_with_tool_result_metadata(metadata: ToolResultMetadata) -> ResponseItem {

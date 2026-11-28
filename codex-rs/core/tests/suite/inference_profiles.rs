@@ -2,6 +2,9 @@ use anyhow::Result;
 use codex_config::test_support::CloudConfigBundleFixture;
 use codex_core::config::ConfigBuilder;
 use codex_core::config::ConfigOverrides;
+use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
+use codex_inference_profiles::GEMINI_PROVIDER_ID;
+use codex_inference_profiles::InferenceProfile;
 use codex_inference_profiles::InferenceProfileRuntime;
 use codex_inference_profiles::KIMI_K3_MODEL_ID;
 use codex_inference_profiles::KIMI_PROVIDER_ID;
@@ -59,17 +62,22 @@ async fn required_provider_rejects_profile_switch_before_reading_credentials() -
     Ok(())
 }
 
+#[test_case::test_case(InferenceProfile::KimiK3, KIMI_K3_MODEL_ID, KIMI_PROVIDER_ID, "API_KEY=test-key\n"; "kimi")]
+#[test_case::test_case(InferenceProfile::Gemini4Neon, GEMINI_4_NEON_MODEL_ID, GEMINI_PROVIDER_ID, "GEMINI_API_KEY=test-key\n"; "gemini")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kimi_profile_resumes_from_persisted_effective_provider() -> Result<()> {
+async fn profile_resumes_from_persisted_effective_provider(
+    profile: InferenceProfile,
+    model: &str,
+    provider: &str,
+    credentials_text: &str,
+) -> Result<()> {
     let server = start_mock_server().await;
     let credentials = tempdir()?;
-    let credential_file = credentials.path().join("kimi.env");
-    std::fs::write(&credential_file, "API_KEY=test-key\n")?;
-    let mut builder = test_codex()
-        .with_model(KIMI_K3_MODEL_ID)
-        .with_thread_extension(InferenceProfileRuntime::with_kimi_credential_file(
-            &credential_file,
-        ));
+    let credential_file = credentials.path().join("credentials.env");
+    std::fs::write(&credential_file, credentials_text)?;
+    let mut builder = test_codex().with_model(model).with_thread_extension(
+        InferenceProfileRuntime::with_credential_file(profile, &credential_file),
+    );
     let original = builder.build_with_auto_env(&server).await?;
     original.codex.ensure_rollout_materialized().await;
     let saved = original.codex.config_snapshot().await;
@@ -108,7 +116,8 @@ async fn kimi_profile_resumes_from_persisted_effective_provider() -> Result<()> 
         });
     options
         .thread_extension_init
-        .insert(InferenceProfileRuntime::with_kimi_credential_file(
+        .insert(InferenceProfileRuntime::with_credential_file(
+            profile,
             &credential_file,
         ));
     let resumed = original.thread_manager.start_thread(options).await?;
@@ -117,7 +126,7 @@ async fn kimi_profile_resumes_from_persisted_effective_provider() -> Result<()> 
             resumed.session_configured.model.as_str(),
             resumed.session_configured.model_provider_id.as_str()
         ),
-        (KIMI_K3_MODEL_ID, KIMI_PROVIDER_ID),
+        (model, provider),
     );
     resumed.thread.shutdown_and_wait().await?;
     Ok(())
