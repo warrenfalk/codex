@@ -109,6 +109,21 @@ impl ToolRegistry {
         (!self.chat_tools.is_empty()).then(|| self.chat_tools.clone())
     }
 
+    pub(crate) fn claude_tool_names(&self) -> HashMap<&str, (Option<&str>, &str)> {
+        self.by_safe_name
+            .iter()
+            .map(|(alias, tool)| {
+                (
+                    alias.as_str(),
+                    (
+                        tool.identity.namespace.as_deref(),
+                        tool.identity.name.as_str(),
+                    ),
+                )
+            })
+            .collect()
+    }
+
     pub(crate) fn safe_name(&self, identity: &ToolIdentity) -> String {
         self.by_identity
             .get(identity)

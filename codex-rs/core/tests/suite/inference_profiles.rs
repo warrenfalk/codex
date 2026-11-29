@@ -10,6 +10,12 @@ use codex_inference_profiles::InferenceProfile;
 use codex_inference_profiles::InferenceProfileRuntime;
 use codex_inference_profiles::KIMI_K3_MODEL_ID;
 use codex_inference_profiles::KIMI_PROVIDER_ID;
+use codex_protocol::dynamic_tools::DynamicToolCallOutputContentItem;
+use codex_protocol::dynamic_tools::DynamicToolFunctionSpec;
+use codex_protocol::dynamic_tools::DynamicToolNamespaceSpec;
+use codex_protocol::dynamic_tools::DynamicToolNamespaceTool;
+use codex_protocol::dynamic_tools::DynamicToolResponse;
+use codex_protocol::dynamic_tools::DynamicToolSpec;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
 use codex_protocol::protocol::ThreadSettingsOverrides;
@@ -18,6 +24,7 @@ use codex_protocol::user_input::UserInput;
 use core_test_support::responses::start_mock_server;
 use core_test_support::test_codex::test_codex;
 use pretty_assertions::assert_eq;
+use serde_json::json;
 use tempfile::tempdir;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -73,9 +80,29 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
         .with_config(move |config| {
             config.codex_self_exe = Some(executable);
             config.update_plan_enabled = true;
+            config.allow_persistent_dynamic_tool_updates = true;
         });
     let test = builder.build_with_auto_env(&server).await?;
     let codex = &test.codex;
+    codex
+        .replace_dynamic_tools(vec![DynamicToolSpec::Namespace(DynamicToolNamespaceSpec {
+            name: "catalog".to_string(),
+            description: "The test catalog.".to_string(),
+            tools: vec![DynamicToolNamespaceTool::Function(
+                DynamicToolFunctionSpec {
+                    name: "lookup_item".to_string(),
+                    description: "Look up an item in the test catalog.".to_string(),
+                    input_schema: json!({
+                        "type": "object",
+                        "properties": {"item": {"type": "string"}},
+                        "required": ["item"],
+                        "additionalProperties": false,
+                    }),
+                    defer_loading: false,
+                },
+            )],
+        })])
+        .await?;
     assert_eq!(
         test.session_configured.model_provider_id,
         CLAUDE_AGENT_PROVIDER_ID
@@ -87,7 +114,7 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
         }])
     };
     for (prompt, expected) in [
-        ("CLAUDE_TEST_FIRST_TURN", "Codex updated the plan."),
+        ("CLAUDE_TEST_FIRST_TURN", "Codex found the item."),
         ("CLAUDE_TEST_FOLLOW_UP", "Read the compacted history."),
     ] {
         codex.start_turn_if_idle(start_turn(prompt)).await?;
@@ -98,6 +125,22 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
                     .await??;
             match event.msg {
                 EventMsg::AgentMessage(item) => message = Some(item.message),
+                EventMsg::DynamicToolCallRequest(request) => {
+                    assert_eq!(request.namespace.as_deref(), Some("catalog"));
+                    assert_eq!(request.tool, "lookup_item");
+                    assert_eq!(request.arguments, json!({"item": "wrench"}));
+                    codex
+                        .submit(Op::DynamicToolResponse {
+                            id: request.call_id,
+                            response: DynamicToolResponse {
+                                content_items: vec![DynamicToolCallOutputContentItem::InputText {
+                                    text: "Found the wrench".to_string(),
+                                }],
+                                success: true,
+                            },
+                        })
+                        .await?;
+                }
                 EventMsg::ContextCompacted(_) => anyhow::bail!("unexpected automatic compaction"),
                 EventMsg::Error(error) => anyhow::bail!("{}", error.message),
                 EventMsg::TurnComplete(_) => break,

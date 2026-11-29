@@ -44,8 +44,12 @@ dependencies or sign-in produce actionable errors.
 ## Behavior
 
 - Claude Code keeps its subscription login and makes live requests. Codex never imports or copies
-  the subscription token. Claude Code project instructions, built-in tools, automatic compaction,
-  and automatic memory are disabled for these turns. Codex instructions and permissions apply.
+  the subscription token. Claude Code project instructions, automatic compaction, and automatic
+  memory are disabled for these turns. Claude Code's only built-in tool in Codex is ToolSearch.
+  Codex instructions and permissions apply.
+- Claude Code discovers namespaced tools on demand with native ToolSearch. Their names identify
+  the namespace and operation. Unnamespaced tools are available immediately. Discovery only
+  exposes tool definitions, and every discovered tool still runs through Codex's normal dispatch.
 - Codex streams text and available reasoning summaries. Function, namespaced, and freeform tools
   keep their Codex identities. The local Claude turn waits until Codex executes the approved calls
   and returns the matching outputs. Images in supported prompts and tool results stay as images

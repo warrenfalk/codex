@@ -137,7 +137,11 @@ async fn respond(
         },
         Some(model),
     )?;
-    let input = json!({ "chat": translated.chat, "thread": thread });
+    let input = json!({
+        "chat": translated.chat,
+        "thread": thread,
+        "toolNames": translated.tools.claude_tool_names(),
+    });
     let stream = async_stream::stream! {
         let mut events = StreamTranslator::new(ReasoningContentPolicy::Plaintext);
         yield Ok::<_, Infallible>(sse(events.created_event()));

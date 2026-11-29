@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 
 export function query({ prompt, options }) {
   assert.equal(options.model, 'claude-fable-5-2');
-  assert.deepEqual(options.tools, []);
   assert.deepEqual(options.settingSources, []);
   assert.equal(options.env.DISABLE_AUTO_COMPACT, '1');
   const tools = options.mcpServers.codex?.instance;
   const calls = tools?.handlers.get('call');
+  assert.deepEqual(options.tools, tools ? ['ToolSearch'] : []);
+  assert.equal(options.env.ENABLE_TOOL_SEARCH, tools ? 'true' : 'false');
   const usage = { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 5 };
   // Reproduce the context usage reported at a tool boundary in a real Claude turn.
   const toolUsage = { input_tokens: 6_000, output_tokens: 221, cache_read_input_tokens: 284_000 };
@@ -36,14 +37,30 @@ export function query({ prompt, options }) {
         }
         assert.match(text, /CLAUDE_TEST_FIRST_TURN/);
         const available = tools.handlers.get('list')();
-        assert.ok(available.tools.some(({ name }) => name === 'update_plan'));
-        const id = 'toolu_test_plan';
-        const name = 'mcp__codex__update_plan';
-        const input = { plan: [{ step: 'Validate the parked Claude turn', status: 'completed' }] };
-        await options.hooks.PreToolUse[0].hooks[0]({
+        assert.equal(available.tools.find(({ name }) => name === 'update_plan')._meta['anthropic/alwaysLoad'], true);
+        const deferred = available.tools.find(({ name }) => name.startsWith('catalog__lookup_item_'));
+        assert.equal(deferred._meta['anthropic/alwaysLoad'], false);
+        assert.ok(options.allowedTools.includes('ToolSearch'));
+        const before = options.hooks.PreToolUse[0].hooks[0];
+        assert.deepEqual(await before({
+          hook_event_name: 'PreToolUse', tool_use_id: 'toolu_search', tool_name: 'ToolSearch',
+        }), {});
+        assert.equal((await before({
+          hook_event_name: 'PreToolUse', tool_use_id: 'toolu_bash', tool_name: 'Bash',
+        })).hookSpecificOutput.permissionDecision, 'deny');
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'toolu_search', name: 'ToolSearch', input: { query: deferred.name } }] },
+        };
+        yield stream({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage });
+        yield stream({ type: 'message_stop' });
+        const id = 'toolu_test_lookup';
+        const name = 'mcp__codex__' + deferred.name;
+        const input = { item: 'wrench' };
+        await before({
           hook_event_name: 'PreToolUse', tool_use_id: id, tool_name: name,
         });
-        const pending = calls({ params: { name: 'update_plan', arguments: input } });
+        const pending = calls({ params: { name: deferred.name, arguments: input } });
         yield {
           type: 'assistant',
           message: { content: [{ type: 'tool_use', id, name, input }] },
@@ -51,9 +68,9 @@ export function query({ prompt, options }) {
         yield stream({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: toolUsage });
         yield stream({ type: 'message_stop' });
         // Only the original SDK iterator has this pending call. A new query cannot produce the success marker.
-        assert.match((await pending).content[0].text, /Plan updated/);
-        yield stream({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Codex updated the plan.' } });
-        yield result('Codex updated the plan.');
+        assert.match((await pending).content[0].text, /Found the wrench/);
+        yield stream({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Codex found the item.' } });
+        yield result('Codex found the item.');
       }
     },
   };

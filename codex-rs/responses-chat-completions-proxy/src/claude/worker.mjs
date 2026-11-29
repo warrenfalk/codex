@@ -8,15 +8,17 @@ import { delimiter, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const toolPrefix = 'mcp__codex__';
+const toolSearch = 'ToolSearch';
 const send = (frame) => process.stdout.write(JSON.stringify(frame) + '\n');
 const chunk = (delta, finish_reason, usage) =>
   send({ type: 'chunk', chunk: { choices: [{ index: 0, delta, finish_reason }], usage } });
 
-function mcpName(name) {
+function mcpName(namespace, name, alias) {
   const limit = 64 - toolPrefix.length;
-  if (name.length <= limit) return name;
-  const suffix = createHash('sha256').update(name).digest('hex').slice(0, 16);
-  return name.slice(0, limit - suffix.length - 1) + '_' + suffix;
+  const label = namespace ? `${namespace}__${name}` : name;
+  if (!namespace && label === alias && label.length <= limit) return label;
+  const suffix = createHash('sha256').update(alias).digest('hex').slice(0, 16);
+  return label.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, limit - suffix.length - 1) + '_' + suffix;
 }
 
 async function claudeExecutable() {
@@ -98,7 +100,7 @@ function usage(counts) {
     completion_tokens_details: { reasoning_tokens: counts.output_tokens_details?.thinking_tokens ?? 0 } };
 }
 
-function toolBridge(definitions) {
+function toolBridge(definitions, nativeSearch) {
   const server = new Server({ name: 'codex', version: '1' }, { capabilities: { tools: {} } });
   const pending = new Map();
   const incoming = [];
@@ -114,6 +116,7 @@ function toolBridge(definitions) {
     return pending.get(id);
   }
   const before = async (input) => {
+    if (nativeSearch && input.tool_name === toolSearch) return {};
     const name = input.tool_name.slice(toolPrefix.length);
     if (!input.tool_name.startsWith(toolPrefix) || !names.has(name)) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } };
@@ -155,7 +158,9 @@ function promptQueue() {
 
 async function openSession(chat, definitions, system, key) {
   const queue = promptQueue();
-  const bridge = toolBridge(definitions);
+  const nativeSearch = definitions.some((tool) => !tool._meta['anthropic/alwaysLoad']);
+  const bridge = toolBridge(definitions, nativeSearch);
+  const builtins = nativeSearch ? [toolSearch] : [];
   const env = { ...process.env };
   for (const name of [
     'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS',
@@ -166,7 +171,7 @@ async function openSession(chat, definitions, system, key) {
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     DISABLE_AUTO_COMPACT: '1',
-    ENABLE_TOOL_SEARCH: 'false',
+    ENABLE_TOOL_SEARCH: nativeSearch ? 'true' : 'false',
     CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: '1',
     CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
   });
@@ -182,11 +187,11 @@ async function openSession(chat, definitions, system, key) {
       settingSources: [],
       settings: { disableAllHooks: true },
       strictMcpConfig: true,
-      tools: [],
+      tools: builtins,
       skills: [],
       thinking: { type: 'adaptive', display: 'summarized' },
       permissionMode: 'dontAsk',
-      allowedTools: definitions.length > 0 ? ['mcp__codex__*'] : [],
+      allowedTools: definitions.length > 0 ? [...builtins, 'mcp__codex__*'] : [],
       hooks: bridge.hooks,
       mcpServers: definitions.length > 0 ? { codex: bridge.server } : {},
       systemPrompt: { type: 'preset', preset: 'claude_code', append: system },
@@ -305,20 +310,21 @@ async function readStep(live, structured, originalNames) {
 }
 
 let live;
-async function respond({ chat, thread }) {
+async function respond({ chat, thread, toolNames }) {
   const firstConversationItem = chat.messages.findIndex(({ role }) => role !== 'system' && role !== 'developer');
   const leadingInstructions = firstConversationItem === -1 ? chat.messages.length : firstConversationItem;
   const system = chat.messages.slice(0, leadingInstructions).map(({ content }) => content).join('\n\n');
   const messages = chat.messages.slice(leadingInstructions);
   const originalNames = new Map();
   const definitions = chat.tool_choice === 'none' ? [] : (chat.tools ?? []).map(({ function: tool }) => {
-    const name = mcpName(tool.name);
+    const [namespace, label] = toolNames[tool.name];
+    const name = mcpName(namespace, label, tool.name);
     if (originalNames.has(name)) throw new Error('Two Codex tools have the same Claude tool name.');
     originalNames.set(name, tool.name);
     return {
       name, description: tool.description, inputSchema: tool.parameters,
       annotations: { readOnlyHint: false },
-      _meta: { 'anthropic/alwaysLoad': true },
+      _meta: { 'anthropic/alwaysLoad': namespace === null },
     };
   });
   if (chat.tool_choice === 'required') throw new Error('Claude Agent does not support forced tool calls.');
