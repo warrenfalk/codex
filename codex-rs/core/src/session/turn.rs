@@ -98,6 +98,8 @@ use codex_file_system::FindUpErrorPolicy;
 use codex_file_system::find_nearest_ancestor_with_markers;
 use codex_history::ResponseItemEnvelope;
 use codex_hooks::SamplingKind;
+use codex_inference_profiles::InferenceProfile;
+use codex_inference_profiles::inference_profile_for_model;
 use codex_inference_profiles::is_gemini_adapter_model;
 use codex_login::CodexAuth;
 use codex_model_provider::RemoteCompactionSupport;
@@ -1936,14 +1938,15 @@ async fn run_auto_compact(
         return Ok(true);
     }
 
-    // The previous provider can summarize the history, but Gemini needs a text
-    // summary rather than the previous provider's opaque compaction item.
-    let remote_compaction =
-        if is_gemini_adapter_model(&replacement_step_context.turn.model_info().slug) {
-            RemoteCompactionSupport::Unsupported
-        } else {
-            turn_context.provider.capabilities().remote_compaction
-        };
+    // These adapters consume text summaries in place of opaque remote compaction items.
+    let replacement_model = &replacement_step_context.turn.model_info().slug;
+    let remote_compaction = if is_gemini_adapter_model(replacement_model)
+        || inference_profile_for_model(replacement_model) == Some(InferenceProfile::ClaudeAgent)
+    {
+        RemoteCompactionSupport::Unsupported
+    } else {
+        turn_context.provider.capabilities().remote_compaction
+    };
     match remote_compaction {
         RemoteCompactionSupport::V2 => {
             let has_candidate = candidate.is_some();

@@ -143,6 +143,8 @@ conflict resolution as a first-class task, not a mechanical cleanup step.
   - keep file-local conventions aligned with the latest upstream style when behavior is equivalent.
 - If a conflict spans source files plus generated artifacts, resolve the source intent first, then
   regenerate or reconcile generated files from that resolved source.
+- During fork updates, review the Claude Code and Claude Agent SDK pins and update them as a
+  compatible pair using the [Claude Agent maintenance instructions](wf_features/claude-agent-provider.md#fork-updates).
 - After finishing a rebase and before declaring it done, verify builds in this order:
   1. `cargo build` for the Rust workspace (use `nix develop -c cargo build` if `cargo` is not on `PATH`).
   2. If that succeeds, run `nix build` from the repo root.

@@ -27,7 +27,7 @@ pub(crate) enum UpstreamResponseBody {
     Buffered(BufferedChatCompletion),
 }
 
-struct StreamTranslator {
+pub(crate) struct StreamTranslator {
     response_id: String,
     message_id: String,
     message_output_index: Option<usize>,
@@ -125,7 +125,7 @@ pub(crate) fn translate_upstream(
 }
 
 impl StreamTranslator {
-    fn new(reasoning_content_policy: ReasoningContentPolicy) -> Self {
+    pub(crate) fn new(reasoning_content_policy: ReasoningContentPolicy) -> Self {
         Self {
             response_id: prefixed_id("resp"),
             message_id: prefixed_id("msg"),
@@ -165,7 +165,7 @@ impl StreamTranslator {
         output_index
     }
 
-    fn created_event(&self) -> Value {
+    pub(crate) fn created_event(&self) -> Value {
         json!({
             "type": "response.created",
             "response": {
@@ -177,7 +177,7 @@ impl StreamTranslator {
         })
     }
 
-    fn push_chunk(&mut self, chunk: ChatChunk) -> Result<Vec<Value>, ProxyError> {
+    pub(crate) fn push_chunk(&mut self, chunk: ChatChunk) -> Result<Vec<Value>, ProxyError> {
         let _ = chunk.id;
         if let Some(usage) = chunk.usage {
             self.usage = Some(usage);
@@ -335,7 +335,7 @@ impl StreamTranslator {
         Ok(())
     }
 
-    fn finish(&mut self, tools: &ToolRegistry) -> Result<Vec<Value>, ProxyError> {
+    pub(crate) fn finish(&mut self, tools: &ToolRegistry) -> Result<Vec<Value>, ProxyError> {
         let finish_reason = self.finish_reason.as_deref().ok_or_else(|| {
             ProxyError::invalid_upstream("Chat response ended without finish_reason")
         })?;
@@ -458,7 +458,7 @@ impl StreamTranslator {
         Ok(events)
     }
 
-    fn failed_event(&self, message: String, code: &str) -> Value {
+    pub(crate) fn failed_event(&self, message: String, code: &str) -> Value {
         json!({
             "type": "response.failed",
             "response": {

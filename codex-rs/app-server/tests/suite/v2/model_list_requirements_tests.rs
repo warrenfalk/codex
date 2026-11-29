@@ -458,7 +458,14 @@ requires_openai_auth = true
             .iter()
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
-        ["first-model", "kimi-k3", "gemini-4-neon"]
+        [
+            "first-model",
+            "kimi-k3",
+            "gemini-4-neon",
+            "claude-agent-sonnet",
+            "claude-agent-opus",
+            "claude-agent-fable-5-2"
+        ]
     );
     let cache_path = home.path().join("models_cache.json");
     let initial_cache: ModelsResponse = serde_json::from_slice(&std::fs::read(&cache_path)?)?;
@@ -477,7 +484,14 @@ requires_openai_auth = true
             .iter()
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
-        ["second-model", "kimi-k3", "gemini-4-neon"]
+        [
+            "second-model",
+            "kimi-k3",
+            "gemini-4-neon",
+            "claude-agent-sonnet",
+            "claude-agent-opus",
+            "claude-agent-fable-5-2"
+        ]
     );
     let disk_catalog: ModelsResponse = serde_json::from_slice(&std::fs::read(&cache_path)?)?;
     assert_eq!(disk_catalog, initial_cache);

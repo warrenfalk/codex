@@ -568,7 +568,10 @@ async fn list_models_uses_display_order_and_marks_the_selection_default() -> Res
             ("a-model", false),
             ("recommended", true),
             ("kimi-k3", false),
-            ("gemini-4-neon", false)
+            ("gemini-4-neon", false),
+            ("claude-agent-sonnet", false),
+            ("claude-agent-opus", false),
+            ("claude-agent-fable-5-2", false),
         ]
     );
     Ok(())

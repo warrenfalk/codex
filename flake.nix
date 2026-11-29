@@ -18,6 +18,13 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems f;
+      pkgsFor = system: import nixpkgs {
+        inherit system;
+        overlays = [ rust-overlay.overlays.default ];
+        config.allowUnfreePredicate = package:
+          nixpkgs.lib.getName package == "codex-claude-agent-runtime";
+      };
+      claudeAgentRuntimeFor = pkgs: pkgs.callPackage ./nix/claude-agent { };
 
       # Read the version from the workspace Cargo.toml (the single source of
       # truth used by the release workflow).
@@ -36,10 +43,13 @@
     {
       packages = forAllSystems (system:
         let
-          pkgs = import nixpkgs {
-            inherit system;
-            overlays = [ rust-overlay.overlays.default ];
-          };
+          pkgs = pkgsFor system;
+          claudeAgentRuntime = claudeAgentRuntimeFor pkgs;
+          claudeAgentWrapperArgs = ''
+            --set-default CODEX_CLAUDE_PATH "${claudeAgentRuntime}/bin/claude" \
+            --set-default CODEX_CLAUDE_NODE_PATH "${claudeAgentRuntime}/bin/node" \
+            --set-default CODEX_CLAUDE_AGENT_SDK_DIR "${claudeAgentRuntime}"
+          '';
           bundledShellToolManifest =
             builtins.fromJSON (builtins.readFile ./nix/bundled-shell-tools.json);
           popplerUtils = pkgs."poppler-utils";
@@ -127,7 +137,8 @@
             nativeBuildInputs = [ pkgs.makeWrapper ];
             postBuild = ''
               wrapProgram "$out/bin/codex" \
-                --prefix PATH : "${pkgs.lib.makeBinPath [ bundledShellToolbelt ]}"
+                --prefix PATH : "${pkgs.lib.makeBinPath [ bundledShellToolbelt ]}" \
+                ${claudeAgentWrapperArgs}
             '';
           };
           codex-app-server = pkgs.symlinkJoin {
@@ -136,7 +147,8 @@
             nativeBuildInputs = [ pkgs.makeWrapper ];
             postBuild = ''
               wrapProgram "$out/bin/codex-app-server" \
-                --prefix PATH : "${pkgs.lib.makeBinPath [ bundledShellToolbelt ]}"
+                --prefix PATH : "${pkgs.lib.makeBinPath [ bundledShellToolbelt ]}" \
+                ${claudeAgentWrapperArgs}
             '';
           };
         in
@@ -145,16 +157,15 @@
           codex-rs = codex;
           codex-rs-unwrapped = codex-rs-unwrapped;
           inherit codex-app-server codex-app-server-unwrapped;
+          claude-agent-runtime = claudeAgentRuntime;
           default = codex;
         }
       );
 
       devShells = forAllSystems (system:
         let
-          pkgs = import nixpkgs {
-            inherit system;
-            overlays = [ rust-overlay.overlays.default ];
-          };
+          pkgs = pkgsFor system;
+          claudeAgentRuntime = claudeAgentRuntimeFor pkgs;
           # Keep the local Bazel wrapper around for possible future use, but do
           # not pull it into the default dev shell for this fork.
           # bazel = pkgs.callPackage ./bazel.nix {
@@ -181,6 +192,7 @@
               # bazel
               pkgs.just
               pkgs.cargo-nextest
+              pkgs.nodejs_24
               pkgs.dotslash
               pkgs.pkg-config
               pkgs.openssl
@@ -198,6 +210,9 @@
               export CC=clang
               export CXX=clang++
               export UV_CACHE_DIR="''${UV_CACHE_DIR:-$PWD/.cache/uv}"
+              export CODEX_CLAUDE_PATH="''${CODEX_CLAUDE_PATH:-${claudeAgentRuntime}/bin/claude}"
+              export CODEX_CLAUDE_NODE_PATH="''${CODEX_CLAUDE_NODE_PATH:-${claudeAgentRuntime}/bin/node}"
+              export CODEX_CLAUDE_AGENT_SDK_DIR="''${CODEX_CLAUDE_AGENT_SDK_DIR:-${claudeAgentRuntime}}"
             '';
           } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             # Resolve Ruff after uv has selected the project's locked environment.

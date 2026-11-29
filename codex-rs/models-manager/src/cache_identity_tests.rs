@@ -36,6 +36,9 @@ async fn mismatched_and_legacy_cache_entries_fetch_the_current_catalog() {
                 model_info::kimi_k3_model_info(),
                 model_info::gemini_4_neon_model_info()
             ]
+            .into_iter()
+            .chain(model_info::claude_agent_models())
+            .collect::<Vec<_>>()
         );
         assert_eq!(endpoint.fetch_count(), 1);
     }

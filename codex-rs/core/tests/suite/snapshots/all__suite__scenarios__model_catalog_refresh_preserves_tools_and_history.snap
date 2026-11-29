@@ -35,6 +35,10 @@ Settings:
         Approval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.
         </permissions instructions>
     [02] <model_catalog>
+        - `claude-agent-fable-5-2`: Uses Claude Code. Usage credits may apply. Reasoning efforts: low, medium, high (default).
+        - `claude-agent-opus`: Uses your local Claude Code subscription login. Reasoning efforts: low, medium, high (default).
+        - `claude-agent-sonnet`: Uses your local Claude Code subscription login. Reasoning efforts: low, medium, high (default).
+        - `gemini-4-neon`: Google Gemini model with a 1M-token context window. Reasoning efforts: low, medium, high (default), xhigh.
         - `kimi-k3`: Moonshot AI flagship model with deep reasoning and a 1M-token context window. Reasoning efforts: max (default).
         - `visible-model`: Fast and capable Reasoning efforts: low, medium (default), high. Service tiers: priority.
         </model_catalog>
@@ -43,6 +47,10 @@ Settings:
 -- request 2 (turn) --
 03:message/developer:
     <model_catalog>
+    - `claude-agent-fable-5-2`: Uses Claude Code. Usage credits may apply. Reasoning efforts: low, medium, high (default).
+    - `claude-agent-opus`: Uses your local Claude Code subscription login. Reasoning efforts: low, medium, high (default).
+    - `claude-agent-sonnet`: Uses your local Claude Code subscription login. Reasoning efforts: low, medium, high (default).
+    - `gemini-4-neon`: Google Gemini model with a 1M-token context window. Reasoning efforts: low, medium, high (default), xhigh.
     - `kimi-k3`: Moonshot AI flagship model with deep reasoning and a 1M-token context window. Reasoning efforts: max (default).
     - `visible-model`: Updated picker copy Reasoning efforts: low, medium (default), high. Service tiers: priority.
     </model_catalog>

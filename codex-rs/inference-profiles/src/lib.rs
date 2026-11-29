@@ -5,6 +5,7 @@ use codex_responses_chat_completions_proxy::PromptCacheKeyPolicy;
 use codex_responses_chat_completions_proxy::ProxyConfig;
 use codex_responses_chat_completions_proxy::ReasoningContentPolicy;
 use codex_responses_chat_completions_proxy::start_embedded;
+use codex_responses_chat_completions_proxy::start_embedded_claude;
 use codex_responses_chat_completions_proxy::start_embedded_gemini;
 use std::net::IpAddr;
 use std::net::Ipv4Addr;
@@ -18,6 +19,10 @@ pub const KIMI_PROVIDER_ID: &str = "kimi";
 pub const GEMINI_4_NEON_MODEL_ID: &str = "gemini-4-neon";
 pub const GEMINI_STANDALONE_MODEL_ID: &str = "gemini-4-neon-local";
 pub const GEMINI_PROVIDER_ID: &str = "gemini";
+pub const CLAUDE_AGENT_PROVIDER_ID: &str = "claude-agent";
+pub const CLAUDE_AGENT_SONNET_MODEL_ID: &str = "claude-agent-sonnet";
+pub const CLAUDE_AGENT_OPUS_MODEL_ID: &str = "claude-agent-opus";
+pub const CLAUDE_AGENT_FABLE_MODEL_ID: &str = "claude-agent-fable-5-2";
 pub use codex_responses_chat_completions_proxy::GEMINI_REPLAY_PREFIX;
 
 const KIMI_CHAT_COMPLETIONS_URL: &str = "https://api.moonshot.ai/v1/chat/completions";
@@ -31,6 +36,7 @@ const GEMINI_CREDENTIAL_VARIABLE: &str = "GEMINI_API_KEY";
 pub enum InferenceProfile {
     KimiK3,
     Gemini4Neon,
+    ClaudeAgent,
 }
 
 impl InferenceProfile {
@@ -38,27 +44,43 @@ impl InferenceProfile {
         match self {
             Self::KimiK3 => KIMI_PROVIDER_ID,
             Self::Gemini4Neon => GEMINI_PROVIDER_ID,
+            Self::ClaudeAgent => CLAUDE_AGENT_PROVIDER_ID,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ApiKeyProfile {
+    Kimi,
+    Gemini,
+}
+
+impl ApiKeyProfile {
+    fn inference_profile(self) -> InferenceProfile {
+        match self {
+            Self::Kimi => InferenceProfile::KimiK3,
+            Self::Gemini => InferenceProfile::Gemini4Neon,
         }
     }
 
     fn credential_file(self) -> &'static str {
         match self {
-            Self::KimiK3 => KIMI_CREDENTIAL_FILE,
-            Self::Gemini4Neon => GEMINI_CREDENTIAL_FILE,
+            Self::Kimi => KIMI_CREDENTIAL_FILE,
+            Self::Gemini => GEMINI_CREDENTIAL_FILE,
         }
     }
 
     fn credential_variable(self) -> &'static str {
         match self {
-            Self::KimiK3 => KIMI_CREDENTIAL_VARIABLE,
-            Self::Gemini4Neon => GEMINI_CREDENTIAL_VARIABLE,
+            Self::Kimi => KIMI_CREDENTIAL_VARIABLE,
+            Self::Gemini => GEMINI_CREDENTIAL_VARIABLE,
         }
     }
 
     fn missing_credential(self) -> InferenceProfileError {
         match self {
-            Self::KimiK3 => InferenceProfileError::MissingKimiCredential,
-            Self::Gemini4Neon => InferenceProfileError::MissingGeminiCredential,
+            Self::Kimi => InferenceProfileError::MissingKimiCredential,
+            Self::Gemini => InferenceProfileError::MissingGeminiCredential,
         }
     }
 }
@@ -97,6 +119,9 @@ pub enum InferenceProfileError {
 pub struct InferenceProfileRuntime {
     kimi: ProfileAdapter,
     gemini: ProfileAdapter,
+    claude: Mutex<Option<(EmbeddedProxy, ModelProviderInfo)>>,
+    claude_sdk_dir: Option<PathBuf>,
+    claude_executable: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -108,20 +133,34 @@ struct ProfileAdapter {
 impl Default for InferenceProfileRuntime {
     fn default() -> Self {
         let home = dirs::home_dir();
-        let adapter = |profile: InferenceProfile| ProfileAdapter {
+        let adapter = |profile: ApiKeyProfile| ProfileAdapter {
             credential_path: home
                 .as_ref()
                 .map(|home| home.join(profile.credential_file())),
             proxy: Mutex::new(None),
         };
         Self {
-            kimi: adapter(InferenceProfile::KimiK3),
-            gemini: adapter(InferenceProfile::Gemini4Neon),
+            kimi: adapter(ApiKeyProfile::Kimi),
+            gemini: adapter(ApiKeyProfile::Gemini),
+            claude: Mutex::new(None),
+            claude_sdk_dir: std::env::var_os("CODEX_CLAUDE_AGENT_SDK_DIR")
+                .map(PathBuf::from)
+                .or_else(|| home.map(|home| home.join(".codex/claude-agent"))),
+            claude_executable: std::env::var_os("CODEX_CLAUDE_PATH").map(PathBuf::from),
         }
     }
 }
 
 impl InferenceProfileRuntime {
+    /// Selects the local Claude Agent SDK and Claude Code executable for this runtime.
+    pub fn with_claude_agent(sdk_dir: PathBuf, executable: PathBuf) -> Self {
+        Self {
+            claude_sdk_dir: Some(sdk_dir),
+            claude_executable: Some(executable),
+            ..Self::default()
+        }
+    }
+
     /// Creates a runtime that loads the Kimi credential from an explicit file.
     pub fn with_kimi_credential_file(path: impl Into<PathBuf>) -> Self {
         Self::with_credential_file(InferenceProfile::KimiK3, path)
@@ -130,11 +169,14 @@ impl InferenceProfileRuntime {
     /// Overrides the credential location for a single built-in profile.
     pub fn with_credential_file(profile: InferenceProfile, path: impl Into<PathBuf>) -> Self {
         let mut runtime = Self::default();
-        match profile {
-            InferenceProfile::KimiK3 => &mut runtime.kimi,
-            InferenceProfile::Gemini4Neon => &mut runtime.gemini,
+        let adapter = match profile {
+            InferenceProfile::KimiK3 => Some(&mut runtime.kimi),
+            InferenceProfile::Gemini4Neon => Some(&mut runtime.gemini),
+            InferenceProfile::ClaudeAgent => None,
+        };
+        if let Some(adapter) = adapter {
+            adapter.credential_path = Some(path.into());
         }
-        .credential_path = Some(path.into());
         runtime
     }
 
@@ -155,12 +197,44 @@ impl InferenceProfileRuntime {
             });
         }
         match inference_profile_for_model(model) {
-            Some(profile) => {
-                let adapter = match profile {
-                    InferenceProfile::KimiK3 => &self.kimi,
-                    InferenceProfile::Gemini4Neon => &self.gemini,
-                };
-                adapter.resolve(profile)
+            Some(InferenceProfile::KimiK3) => self.kimi.resolve(ApiKeyProfile::Kimi),
+            Some(InferenceProfile::Gemini4Neon) => self.gemini.resolve(ApiKeyProfile::Gemini),
+            Some(InferenceProfile::ClaudeAgent) => {
+                let mut runtime = self
+                    .claude
+                    .lock()
+                    .map_err(|_| InferenceProfileError::RuntimeLockPoisoned)?;
+                if runtime.is_none() {
+                    let startup_error = |message| InferenceProfileError::AdapterStartup {
+                        provider: CLAUDE_AGENT_PROVIDER_ID,
+                        message,
+                    };
+                    let sdk_dir = self.claude_sdk_dir.clone()
+                            .ok_or_else(|| startup_error("Set CODEX_CLAUDE_AGENT_SDK_DIR to the Claude Agent SDK installation directory.".to_string()))?;
+                    let (proxy, token) =
+                        start_embedded_claude(sdk_dir, self.claude_executable.clone())
+                            .map_err(|error| startup_error(error.to_string()))?;
+                    let info = ModelProviderInfo {
+                        name: "Claude Agent via local Claude Code".to_string(),
+                        base_url: Some(proxy.base_url()),
+                        experimental_bearer_token: Some(token.into()),
+                        stream_idle_timeout_ms: Some(300_000),
+                        ..ModelProviderInfo::default()
+                    };
+                    *runtime = Some((proxy, info));
+                }
+                let (_, info) =
+                    runtime
+                        .as_ref()
+                        .ok_or_else(|| InferenceProfileError::AdapterStartup {
+                            provider: CLAUDE_AGENT_PROVIDER_ID,
+                            message: "adapter did not remain available after startup".to_string(),
+                        })?;
+                Ok(ResolvedProvider {
+                    id: selected.to_string(),
+                    info: info.clone(),
+                    profile: Some(InferenceProfile::ClaudeAgent),
+                })
             }
             None => Ok(ResolvedProvider {
                 id: baseline_provider_id.to_string(),
@@ -172,10 +246,8 @@ impl InferenceProfileRuntime {
 }
 
 impl ProfileAdapter {
-    fn resolve(
-        &self,
-        profile: InferenceProfile,
-    ) -> Result<ResolvedProvider, InferenceProfileError> {
+    fn resolve(&self, profile: ApiKeyProfile) -> Result<ResolvedProvider, InferenceProfileError> {
+        let inference_profile = profile.inference_profile();
         let mut proxy = self
             .proxy
             .lock()
@@ -187,8 +259,8 @@ impl ProfileAdapter {
                 .ok_or_else(|| profile.missing_credential())?;
             let api_key = read_api_key(profile, credential_path)?;
             let started = match profile {
-                InferenceProfile::KimiK3 => start_embedded(kimi_proxy_config(api_key)),
-                InferenceProfile::Gemini4Neon => start_embedded_gemini(ProxyConfig {
+                ApiKeyProfile::Kimi => start_embedded(kimi_proxy_config(api_key)),
+                ApiKeyProfile::Gemini => start_embedded_gemini(ProxyConfig {
                     listen_address: IpAddr::V4(Ipv4Addr::LOCALHOST),
                     port: 0,
                     upstream_url: GEMINI_GENERATE_CONTENT_URL.to_string(),
@@ -203,32 +275,30 @@ impl ProfileAdapter {
             };
             *proxy = Some(
                 started.map_err(|error| InferenceProfileError::AdapterStartup {
-                    provider: profile.provider_id(),
+                    provider: inference_profile.provider_id(),
                     message: error.to_string(),
                 })?,
             );
         }
         let base_url = proxy.as_ref().map(EmbeddedProxy::base_url).ok_or_else(|| {
             InferenceProfileError::AdapterStartup {
-                provider: profile.provider_id(),
+                provider: inference_profile.provider_id(),
                 message: "adapter did not remain available after startup".to_string(),
             }
         })?;
         Ok(ResolvedProvider {
-            id: profile.provider_id().to_string(),
+            id: inference_profile.provider_id().to_string(),
             info: ModelProviderInfo {
                 name: match profile {
-                    InferenceProfile::KimiK3 => "Kimi K3 via embedded Chat Completions adapter",
-                    InferenceProfile::Gemini4Neon => {
-                        "Gemini 4 Neon via embedded GenerateContent adapter"
-                    }
+                    ApiKeyProfile::Kimi => "Kimi K3 via embedded Chat Completions adapter",
+                    ApiKeyProfile::Gemini => "Gemini 4 Neon via embedded GenerateContent adapter",
                 }
                 .to_string(),
                 base_url: Some(base_url),
                 stream_idle_timeout_ms: Some(300_000),
                 ..ModelProviderInfo::default()
             },
-            profile: Some(profile),
+            profile: Some(inference_profile),
         })
     }
 }
@@ -237,6 +307,9 @@ pub fn inference_profile_for_model(model: &str) -> Option<InferenceProfile> {
     match model {
         KIMI_K3_MODEL_ID => Some(InferenceProfile::KimiK3),
         GEMINI_4_NEON_MODEL_ID => Some(InferenceProfile::Gemini4Neon),
+        CLAUDE_AGENT_SONNET_MODEL_ID | CLAUDE_AGENT_OPUS_MODEL_ID | CLAUDE_AGENT_FABLE_MODEL_ID => {
+            Some(InferenceProfile::ClaudeAgent)
+        }
         _ => None,
     }
 }
@@ -252,7 +325,7 @@ pub fn effective_provider_id<'a>(model: &str, baseline_provider_id: &'a str) -> 
     }
 }
 
-fn read_api_key(profile: InferenceProfile, path: &Path) -> Result<String, InferenceProfileError> {
+fn read_api_key(profile: ApiKeyProfile, path: &Path) -> Result<String, InferenceProfileError> {
     let invalid = || InferenceProfileError::InvalidCredentialFile {
         file: profile.credential_file(),
         message: "credential file must be readable and contain valid dotenv entries".to_string(),

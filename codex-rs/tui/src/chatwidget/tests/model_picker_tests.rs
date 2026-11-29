@@ -13,6 +13,15 @@ async fn model_picker_shows_gemini_neon() {
 }
 
 #[tokio::test]
+async fn model_picker_shows_claude_agent() {
+    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
+    let models = codex_models_manager::model_info::claude_agent_models();
+    chat.open_model_popup_with_presets(models.into_iter().map(ModelPreset::from).collect());
+    let popup = render_bottom_popup(&chat, /*width*/ 80);
+    assert_chatwidget_snapshot!("claude_agent_model_picker", popup);
+}
+
+#[tokio::test]
 async fn model_picker_compact_hint_and_actions_follow_configured_bindings() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
     let mut keymap = crate::keymap::RuntimeKeymap::defaults();

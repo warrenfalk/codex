@@ -18,6 +18,7 @@ use codex_login::ExternalAuthRefreshContext;
 use codex_login::login_with_api_key;
 use codex_models_manager::bundled_models_response;
 use codex_models_manager::manager::RefreshStrategy;
+use codex_models_manager::model_info::claude_agent_models;
 use codex_models_manager::model_info::gemini_4_neon_model_info;
 use codex_models_manager::model_info::kimi_k3_model_info;
 use codex_protocol::AgentPath;
@@ -279,6 +280,9 @@ async fn auth_and_provider_switches_do_not_reuse_chatgpt_catalog() -> Result<()>
             kimi_k3_model_info(),
             gemini_4_neon_model_info()
         ]
+        .into_iter()
+        .chain(claude_agent_models())
+        .collect::<Vec<_>>()
     );
     login_with_api_key(
         home.path(),
@@ -387,7 +391,10 @@ async fn auth_and_provider_switches_do_not_reuse_chatgpt_catalog() -> Result<()>
             .get_models_manager()
             .get_remote_models()
             .await,
-        vec![model, kimi_k3_model_info(), gemini_4_neon_model_info()]
+        [model, kimi_k3_model_info(), gemini_4_neon_model_info()]
+            .into_iter()
+            .chain(claude_agent_models())
+            .collect::<Vec<_>>()
     );
     assert_eq!(other_models.requests().len(), 1);
     Ok(())

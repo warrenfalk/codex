@@ -1,0 +1,14 @@
+---
+source: tui/src/chatwidget/tests/model_picker_tests.rs
+expression: popup
+---
+  Select Model and Effort
+
+
+› 1. Claude Sonnet (Claude Agent)  Uses your local Claude Code subscription
+                                   login.
+  2. Claude Opus (Claude Agent)    Uses your local Claude Code subscription
+                                   login.
+  3. Fable 5.2 (Claude Agent)      Uses Claude Code. Usage credits may apply.
+
+  enter select · esc back

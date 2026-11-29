@@ -2,6 +2,8 @@ use anyhow::Result;
 use codex_config::test_support::CloudConfigBundleFixture;
 use codex_core::config::ConfigBuilder;
 use codex_core::config::ConfigOverrides;
+use codex_inference_profiles::CLAUDE_AGENT_FABLE_MODEL_ID;
+use codex_inference_profiles::CLAUDE_AGENT_PROVIDER_ID;
 use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
 use codex_inference_profiles::GEMINI_PROVIDER_ID;
 use codex_inference_profiles::InferenceProfile;
@@ -11,10 +13,113 @@ use codex_inference_profiles::KIMI_PROVIDER_ID;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
 use codex_protocol::protocol::ThreadSettingsOverrides;
+use codex_protocol::turn_input::TurnInputRequest;
+use codex_protocol::user_input::UserInput;
 use core_test_support::responses::start_mock_server;
 use core_test_support::test_codex::test_codex;
 use pretty_assertions::assert_eq;
 use tempfile::tempdir;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Result<()> {
+    let node = std::env::var_os("CODEX_CLAUDE_NODE_PATH").unwrap_or_else(|| "node".into());
+    if std::process::Command::new(node)
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        // Node is an optional runtime dependency for this provider.
+        return Ok(());
+    }
+    let directory = tempdir()?;
+    let sdk = directory
+        .path()
+        .join("node_modules/@anthropic-ai/claude-agent-sdk");
+    let mcp = directory
+        .path()
+        .join("node_modules/@modelcontextprotocol/sdk");
+    for path in [&sdk, &mcp] {
+        std::fs::create_dir_all(path)?;
+    }
+    std::fs::write(
+        sdk.join("package.json"),
+        r#"{"type":"module","exports":"./sdk.mjs"}"#,
+    )?;
+    std::fs::write(
+        sdk.join("sdk.mjs"),
+        include_str!("inference_profiles/claude_sdk.mjs"),
+    )?;
+    std::fs::write(
+        mcp.join("package.json"),
+        r#"{"type":"module","exports":{"./server/index.js":"./server.js","./types.js":"./types.js"}}"#,
+    )?;
+    std::fs::write(
+        mcp.join("server.js"),
+        "export class Server { handlers = new Map(); setRequestHandler(name, handler) { this.handlers.set(name, handler); } }",
+    )?;
+    std::fs::write(
+        mcp.join("types.js"),
+        "export const ListToolsRequestSchema = 'list'; export const CallToolRequestSchema = 'call';",
+    )?;
+    let executable = std::env::current_exe()?;
+    let runtime = InferenceProfileRuntime::with_claude_agent(
+        directory.path().to_path_buf(),
+        executable.clone(),
+    );
+    let server = start_mock_server().await;
+    let mut builder = test_codex()
+        .with_model(CLAUDE_AGENT_FABLE_MODEL_ID)
+        .with_thread_extension(runtime)
+        .with_config(move |config| {
+            config.codex_self_exe = Some(executable);
+            config.update_plan_enabled = true;
+        });
+    let test = builder.build_with_auto_env(&server).await?;
+    let codex = &test.codex;
+    assert_eq!(
+        test.session_configured.model_provider_id,
+        CLAUDE_AGENT_PROVIDER_ID
+    );
+    let start_turn = |text: &str| {
+        TurnInputRequest::user_input(vec![UserInput::Text {
+            text: text.to_string(),
+            text_elements: Vec::new(),
+        }])
+    };
+    for (prompt, expected) in [
+        ("CLAUDE_TEST_FIRST_TURN", "Codex updated the plan."),
+        ("CLAUDE_TEST_FOLLOW_UP", "Read the compacted history."),
+    ] {
+        codex.start_turn_if_idle(start_turn(prompt)).await?;
+        let mut message = None;
+        loop {
+            let event =
+                tokio::time::timeout(std::time::Duration::from_secs(20), codex.next_event())
+                    .await??;
+            match event.msg {
+                EventMsg::AgentMessage(item) => message = Some(item.message),
+                EventMsg::Error(error) => anyhow::bail!("{}", error.message),
+                EventMsg::TurnComplete(_) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(message.as_deref(), Some(expected));
+        if prompt == "CLAUDE_TEST_FIRST_TURN" {
+            codex.submit(Op::Compact).await?;
+            loop {
+                let event =
+                    tokio::time::timeout(std::time::Duration::from_secs(20), codex.next_event())
+                        .await??;
+                match event.msg {
+                    EventMsg::Error(error) => anyhow::bail!("{}", error.message),
+                    EventMsg::TurnComplete(_) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn required_provider_rejects_profile_switch_before_reading_credentials() -> Result<()> {

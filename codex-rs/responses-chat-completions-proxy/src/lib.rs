@@ -1,3 +1,4 @@
+mod claude;
 mod config;
 mod content;
 mod error;
@@ -9,6 +10,7 @@ mod stream;
 mod tool_registry;
 mod upstream;
 
+pub use claude::start_embedded_claude;
 pub use config::Args;
 pub use config::BackendCapabilities;
 pub use config::PromptCacheKeyPolicy;
@@ -123,9 +125,13 @@ fn start_embedded_with_protocol(
     config: ProxyConfig,
     protocol: UpstreamProtocol,
 ) -> anyhow::Result<EmbeddedProxy> {
+    let address = SocketAddr::new(config.listen_address, config.port);
+    start_embedded_router(address, router_with_protocol(config, protocol)?)
+}
+
+fn start_embedded_router(address: SocketAddr, app: Router) -> anyhow::Result<EmbeddedProxy> {
     let runtime = tokio::runtime::Handle::try_current()
         .context("the embedded proxy requires an active Tokio runtime")?;
-    let address = SocketAddr::new(config.listen_address, config.port);
     let listener = std::net::TcpListener::bind(address)
         .with_context(|| format!("failed to bind {address}"))?;
     listener
@@ -136,7 +142,6 @@ fn start_embedded_with_protocol(
     let address = listener
         .local_addr()
         .context("failed to read embedded proxy address")?;
-    let app = router_with_protocol(config, protocol)?;
     let task = runtime.spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             eprintln!("embedded responses-chat-completions proxy failed: {error}");

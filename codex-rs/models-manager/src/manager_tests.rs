@@ -595,7 +595,13 @@ async fn injected_cache_write_error_does_not_fail_remote_refresh() {
                 model: model_info::gemini_4_neon_model_info().into(),
                 origin: ModelOrigin::Bundled
             },
-        ],
+        ]
+        .into_iter()
+        .chain(model_info::claude_agent_models().map(|model| CatalogModel {
+            model: model.into(),
+            origin: ModelOrigin::Bundled,
+        }))
+        .collect::<Vec<_>>(),
     );
     assert_eq!(endpoint.fetch_count(), 1);
 }
@@ -1094,6 +1100,9 @@ async fn chatgpt_remote_catalog_cannot_override_trusted_profile_metadata() {
             model_info::kimi_k3_model_info(),
             model_info::gemini_4_neon_model_info()
         ]
+        .into_iter()
+        .chain(model_info::claude_agent_models())
+        .collect::<Vec<_>>()
     );
     assert_eq!(
         manager
@@ -1112,7 +1121,13 @@ async fn chatgpt_remote_catalog_cannot_override_trusted_profile_metadata() {
                 model: model_info::gemini_4_neon_model_info().into(),
                 origin: ModelOrigin::Bundled
             },
-        ],
+        ]
+        .into_iter()
+        .chain(model_info::claude_agent_models().map(|model| CatalogModel {
+            model: model.into(),
+            origin: ModelOrigin::Bundled,
+        }))
+        .collect::<Vec<_>>(),
     );
 }
 
@@ -1532,6 +1547,9 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
                 model_info::kimi_k3_model_info().into(),
                 model_info::gemini_4_neon_model_info().into()
             ]
+            .into_iter()
+            .chain(model_info::claude_agent_models().map(ModelPreset::from))
+            .collect::<Vec<_>>()
         );
         assert_eq!(
             manager.get_remote_models().await,
@@ -1540,6 +1558,9 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
                 model_info::kimi_k3_model_info(),
                 model_info::gemini_4_neon_model_info()
             ]
+            .into_iter()
+            .chain(model_info::claude_agent_models())
+            .collect::<Vec<_>>()
         );
         assert_eq!(
             manager.remote_models.read().await.entry.etag.as_deref(),
@@ -1562,6 +1583,9 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
                 model_info::kimi_k3_model_info().into(),
                 model_info::gemini_4_neon_model_info().into()
             ]
+            .into_iter()
+            .chain(model_info::claude_agent_models().map(ModelPreset::from))
+            .collect::<Vec<_>>()
         );
         assert_eq!(cache_endpoint.fetch_count(), 0);
         assert_eq!(
@@ -1858,6 +1882,9 @@ async fn refresh_available_models_fetches_when_external_api_key_overrides_chatgp
             model_info::kimi_k3_model_info(),
             model_info::gemini_4_neon_model_info(),
         ]
+        .into_iter()
+        .chain(model_info::claude_agent_models())
+        .collect::<Vec<_>>()
     );
     assert_eq!(endpoint.fetch_count(), 1);
 }

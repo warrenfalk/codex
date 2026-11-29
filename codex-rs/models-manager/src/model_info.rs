@@ -14,6 +14,9 @@ use codex_protocol::openai_models::WebSearchToolType;
 use codex_protocol::openai_models::default_input_modalities;
 
 use crate::config::ModelsManagerConfig;
+use codex_inference_profiles::CLAUDE_AGENT_FABLE_MODEL_ID;
+use codex_inference_profiles::CLAUDE_AGENT_OPUS_MODEL_ID;
+use codex_inference_profiles::CLAUDE_AGENT_SONNET_MODEL_ID;
 use codex_inference_profiles::GEMINI_4_NEON_MODEL_ID;
 use codex_inference_profiles::KIMI_K3_MODEL_ID;
 use codex_inference_profiles::inference_profile_for_model;
@@ -178,6 +181,60 @@ pub fn gemini_4_neon_model_info() -> ModelInfo {
 pub(crate) fn retain_trusted_inference_profile_models(models: &mut Vec<ModelInfo>) {
     models.retain(|model| inference_profile_for_model(&model.slug).is_none());
     models.extend([kimi_k3_model_info(), gemini_4_neon_model_info()]);
+    models.extend(claude_agent_models());
+}
+
+pub fn claude_agent_models() -> [ModelInfo; 3] {
+    [
+        (
+            CLAUDE_AGENT_SONNET_MODEL_ID,
+            "Claude Sonnet (Claude Agent)",
+            52,
+        ),
+        (CLAUDE_AGENT_OPUS_MODEL_ID, "Claude Opus (Claude Agent)", 53),
+        (CLAUDE_AGENT_FABLE_MODEL_ID, "Fable 5.2 (Claude Agent)", 54),
+    ]
+    .map(|(slug, name, priority)| {
+        let mut model = base_model_info(slug);
+        model.display_name = name.to_string();
+        model.description = Some(
+            if slug == CLAUDE_AGENT_FABLE_MODEL_ID {
+                "Uses Claude Code. Usage credits may apply."
+            } else {
+                "Uses your local Claude Code subscription login."
+            }
+            .to_string(),
+        );
+        model.default_reasoning_level = Some(ReasoningEffort::High);
+        model.supported_reasoning_levels = [
+            (
+                ReasoningEffort::Low,
+                "Fast responses for straightforward tasks",
+            ),
+            (
+                ReasoningEffort::Medium,
+                "Balanced reasoning for coding and tool use",
+            ),
+            (
+                ReasoningEffort::High,
+                "Deeper reasoning for multi-step tasks",
+            ),
+        ]
+        .into_iter()
+        .map(|(effort, description)| ReasoningEffortPreset {
+            effort,
+            description: description.to_string(),
+        })
+        .collect();
+        model.visibility = ModelVisibility::List;
+        model.priority = priority;
+        model.apply_patch_tool_type = Some(ApplyPatchToolType::Freeform);
+        model.context_window = Some(200_000);
+        model.max_context_window = Some(200_000);
+        model.comp_hash = Some(slug.to_string());
+        model.input_modalities = vec![InputModality::Text, InputModality::Image];
+        model
+    })
 }
 
 fn base_model_info(slug: &str) -> ModelInfo {

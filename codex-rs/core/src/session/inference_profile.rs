@@ -14,19 +14,21 @@ pub(super) fn create_profile_model_provider(
     inference_profile: Option<InferenceProfile>,
 ) -> SharedModelProvider {
     match inference_profile {
-        Some(InferenceProfile::KimiK3 | InferenceProfile::Gemini4Neon) => {
-            create_model_provider_with_capabilities(
-                provider,
-                auth_manager,
-                ProviderCapabilities {
-                    reasoning_summaries: false,
-                    image_generation: false,
-                    web_search: false,
-                    external_web_access: false,
-                    remote_compaction: RemoteCompactionSupport::Unsupported,
-                },
-            )
-        }
+        Some(
+            InferenceProfile::KimiK3
+            | InferenceProfile::Gemini4Neon
+            | InferenceProfile::ClaudeAgent,
+        ) => create_model_provider_with_capabilities(
+            provider,
+            auth_manager,
+            ProviderCapabilities {
+                reasoning_summaries: false,
+                image_generation: false,
+                web_search: false,
+                external_web_access: false,
+                remote_compaction: RemoteCompactionSupport::Unsupported,
+            },
+        ),
         None => create_model_provider(provider, auth_manager),
     }
 }
