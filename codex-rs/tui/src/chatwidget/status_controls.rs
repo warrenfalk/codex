@@ -247,18 +247,27 @@ impl ChatWidget {
                 .or(configured_reasoning_effort)
                 .or(model_default_reasoning_effort),
         );
+        let uses_claude_limits = self.uses_claude_limits();
         let rate_limit_snapshots: Vec<RateLimitSnapshotDisplay> = self
             .rate_limit_snapshots_by_limit_id
-            .values()
-            .cloned()
+            .iter()
+            .filter(|(id, _)| {
+                super::rate_limits::claude_limit_label(id).is_some() == uses_claude_limits
+            })
+            .map(|(_, snapshot)| snapshot.clone())
             .collect();
         let agents_summary =
             crate::status::compose_agents_summary(&self.config, &self.instruction_source_paths);
         let (cell, handle) = crate::status::new_status_output_with_rate_limits_handle(
             &self.config,
             self.requires_openai_auth,
-            self.thread_id
-                .map(|_| self.config.model_provider_id.as_str()),
+            if uses_claude_limits {
+                Some(codex_inference_profiles::CLAUDE_AGENT_PROVIDER_ID)
+            } else {
+                self.thread_id
+                    .map(|_| self.config.model_provider_id.as_str())
+                    .filter(|id| *id != codex_inference_profiles::CLAUDE_AGENT_PROVIDER_ID)
+            },
             self.remote_connection.as_ref(),
             self.status_account_display.as_ref(),
             token_info,
@@ -326,8 +335,9 @@ impl ChatWidget {
 
         let rate_limit_snapshots: Vec<RateLimitSnapshotDisplay> = self
             .rate_limit_snapshots_by_limit_id
-            .values()
-            .cloned()
+            .iter()
+            .filter(|(id, _)| super::rate_limits::claude_limit_label(id).is_none())
+            .map(|(_, snapshot)| snapshot.clone())
             .collect();
         handle.finish_rate_limit_refresh(&rate_limit_snapshots, Local::now());
         self.request_redraw();
@@ -381,7 +391,8 @@ impl ChatWidget {
         preview_data.thread_id = self.thread_id;
         preview_data.pull_request_url = self.status_line_pull_request_url().map(str::to_owned);
 
-        if self.rate_limit_snapshots_by_limit_id.contains_key("codex") {
+        if self.uses_claude_limits() || self.rate_limit_snapshots_by_limit_id.contains_key("codex")
+        {
             for item in [
                 StatusSurfacePreviewItem::FiveHourLimit,
                 StatusSurfacePreviewItem::WeeklyLimit,

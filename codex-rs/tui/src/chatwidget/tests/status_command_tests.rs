@@ -3,7 +3,81 @@ use crate::chatwidget::ThreadUsageOutcome;
 use assert_matches::assert_matches;
 use codex_app_server_protocol::ThreadUsage;
 use codex_app_server_protocol::ThreadUsageBreakdownGroup;
+use codex_inference_profiles::CLAUDE_AGENT_FABLE_MODEL_ID;
 use codex_utils_path_uri::PathUri;
+
+#[tokio::test]
+async fn status_command_uses_cached_claude_limits_for_the_selected_model() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
+    set_chatgpt_auth(&mut chat);
+    chat.on_rate_limit_snapshot(Some(snapshot(/*percent*/ 91.0)));
+    chat.set_model(CLAUDE_AGENT_FABLE_MODEL_ID);
+    while rx.try_recv().is_ok() {}
+
+    assert!(
+        chat.status_line_value_for_item(StatusLineItem::FiveHourLimit)
+            .is_none()
+    );
+    chat.dispatch_command(SlashCommand::Status);
+    let Ok(AppEvent::InsertHistoryCell(cell)) = rx.try_recv() else {
+        panic!("expected Claude status before the first snapshot");
+    };
+    let rendered = lines_to_single_string(&cell.display_lines(/*width*/ 80));
+    assert!(rendered.contains("data not available yet"));
+    assert!(!rendered.contains("9% left"));
+
+    chat.on_rolling_rate_limit_snapshot(RateLimitSnapshot {
+        limit_id: Some("claude".to_string()),
+        primary: Some(RateLimitWindow {
+            used_percent: 33,
+            window_duration_mins: Some(300),
+            resets_at: None,
+        }),
+        secondary: Some(RateLimitWindow {
+            used_percent: 61,
+            window_duration_mins: Some(10_080),
+            resets_at: None,
+        }),
+        ..snapshot(/*percent*/ 33.0)
+    });
+    let five_hour = chat.status_line_value_for_item(StatusLineItem::FiveHourLimit);
+    assert!(five_hour.is_some_and(|value| value.contains("67%")));
+    let weekly = chat.status_line_value_for_item(StatusLineItem::WeeklyLimit);
+    assert!(weekly.is_some_and(|value| value.contains("39%")));
+
+    chat.dispatch_command(SlashCommand::Status);
+    let Ok(AppEvent::InsertHistoryCell(cell)) = rx.try_recv() else {
+        panic!("expected cached Claude status");
+    };
+    let rendered = lines_to_single_string(&cell.display_lines(/*width*/ 80));
+    let usage = rendered
+        .lines()
+        .filter(|line| line.contains("Visit ") || line.contains("limit") || line.contains("% left"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_chatwidget_snapshot!("status_claude_cached_usage", usage);
+    assert!(!rendered.contains("chatgpt.com/settings/usage"));
+    let links = cell
+        .display_hyperlink_lines(/*width*/ 24)
+        .into_iter()
+        .flat_map(|line| line.hyperlinks)
+        .filter_map(|link| link.terminal_destination())
+        .collect::<Vec<_>>();
+    assert!(!links.is_empty());
+    assert!(
+        links
+            .iter()
+            .all(|url| url == "https://claude.ai/new#settings/usage")
+    );
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|event| matches!(event, AppEvent::RefreshRateLimits { .. }))
+    );
+
+    chat.set_model("gpt-5.5");
+    let five_hour = chat.status_line_value_for_item(StatusLineItem::FiveHourLimit);
+    assert!(five_hour.is_some_and(|value| value.contains("9%")));
+}
 
 #[tokio::test]
 async fn status_command_renders_immediately_and_refreshes_rate_limits_for_chatgpt_auth() {

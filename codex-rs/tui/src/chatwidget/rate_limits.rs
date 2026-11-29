@@ -5,6 +5,8 @@ pub(super) const WORKSPACE_NUDGE_VIEW_ID: &str = "workspace-usage-nudge";
 use crate::bottom_pane::ActionableBanner;
 use crate::model_catalog::LUNA_RESERVE_MODEL;
 use codex_app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
+use codex_inference_profiles::InferenceProfile;
+use codex_inference_profiles::inference_profile_for_model;
 use uuid::Uuid;
 
 pub(super) struct PendingCreditsNudge {
@@ -19,6 +21,17 @@ pub(super) const RATE_LIMIT_SWITCH_PROMPT_VIEW_ID: &str = "rate-limit-switch-pro
 const RATE_LIMIT_WARNING_THRESHOLDS: [f64; 4] = [50.0, 75.0, 90.0, 95.0];
 const PRIMARY_LIMIT_FALLBACK_LABEL: &str = "usage";
 const SECONDARY_LIMIT_FALLBACK_LABEL: &str = "secondary usage";
+
+pub(super) fn claude_limit_label(id: &str) -> Option<&'static str> {
+    match id {
+        "claude" => Some("Claude"),
+        "claude_opus" => Some("Claude Opus"),
+        "claude_sonnet" => Some("Claude Sonnet"),
+        "claude_fable" => Some("Claude Fable"),
+        "claude_usage_credits" => Some("Claude usage credits"),
+        _ => None,
+    }
+}
 
 #[derive(Default)]
 pub(super) struct RateLimitWarningState {
@@ -200,6 +213,18 @@ fn has_usable_workspace_credits(credits: &CreditsSnapshot) -> bool {
 }
 
 impl ChatWidget {
+    pub(super) fn uses_claude_limits(&self) -> bool {
+        inference_profile_for_model(self.selected_model()) == Some(InferenceProfile::ClaudeAgent)
+    }
+
+    pub(super) fn status_line_limit_id(&self) -> &'static str {
+        if self.uses_claude_limits() {
+            "claude"
+        } else {
+            "codex"
+        }
+    }
+
     pub(crate) fn quota_provider_id(&self) -> &str {
         if self.thread_id().is_none()
             && let Some(provider) = &self.inherited_quota_provider
@@ -279,6 +304,24 @@ impl ChatWidget {
     }
 
     pub(crate) fn on_rolling_rate_limit_snapshot(&mut self, snapshot: RateLimitSnapshot) {
+        if let Some(id) = snapshot.limit_id.as_deref()
+            && let Some(label) = claude_limit_label(id)
+        {
+            if snapshot.primary.is_none() && snapshot.secondary.is_none() {
+                self.rate_limit_snapshots_by_limit_id.remove(id);
+            } else {
+                let display = rate_limit_snapshot_display_for_limit(
+                    &snapshot,
+                    label.to_string(),
+                    Local::now(),
+                    self.clock_format,
+                );
+                self.rate_limit_snapshots_by_limit_id
+                    .insert(id.to_string(), display);
+            }
+            self.refresh_status_line();
+            return;
+        }
         if let (Some(previous), Some(current)) = (
             self.codex_rate_limit_reached_type,
             snapshot.rate_limit_reached_type,
@@ -442,7 +485,8 @@ impl ChatWidget {
                 self.request_redraw();
             }
         } else {
-            self.rate_limit_snapshots_by_limit_id.clear();
+            self.rate_limit_snapshots_by_limit_id
+                .retain(|id, _| claude_limit_label(id).is_some());
             self.quota_plan = None;
             self.refresh_billing_plan();
             self.codex_rate_limit_reached_type = None;
@@ -466,7 +510,7 @@ impl ChatWidget {
 
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn should_prefetch_rate_limits(&self) -> bool {
-        self.requires_openai_auth && self.has_chatgpt_account
+        !self.uses_claude_limits() && self.requires_openai_auth && self.has_chatgpt_account
     }
 
     fn lower_cost_preset(&self) -> Option<ModelPreset> {

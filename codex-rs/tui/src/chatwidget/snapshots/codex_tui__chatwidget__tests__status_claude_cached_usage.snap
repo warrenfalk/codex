@@ -1,0 +1,9 @@
+---
+source: tui/src/chatwidget/tests/status_command_tests.rs
+expression: usage
+---
+  Visit https://claude.ai/new#settings/usage for up-to-date
+  information on rate limits and credits
+  Claude limit:
+  5h limit:            [█████████████░░░░░░░] 67% left
+  Weekly limit:        [████████░░░░░░░░░░░░] 39% left

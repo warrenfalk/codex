@@ -63,5 +63,9 @@ dependencies or sign-in produce actionable errors.
 - Claude Sonnet, Opus, and Fable 5.2 use a 1 million token context window by default. Codex
   uses that window for context reporting and automatic compaction, with its usual safety margin.
   A smaller `model_context_window` override still applies.
+- With a Claude model selected, the status line and `/status` show the last Claude subscription
+  limits available from recent turns. `/status` opens immediately using the cache and links to
+  `https://claude.ai/new#settings/usage` for the full account view. Missing Claude figures are
+  omitted, and switching back to an OpenAI model restores its account's figures.
 - Verification covers a streaming turn, same-process tool continuation, a separate compaction
   request, replay from changed history, and isolation of Claude's tools and credentials.

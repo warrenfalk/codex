@@ -51,15 +51,16 @@ impl From<&RateLimitWindowDisplay> for RateLimitWindow {
 
 impl From<&ChatWidget> for Account {
     fn from(chat: &ChatWidget) -> Self {
-        let codex = chat
+        let limit_id = chat.status_line_limit_id();
+        let active_limits = chat
             .rate_limit_snapshots_by_limit_id
-            .get("codex")
+            .get(limit_id)
             .filter(|sample| sample.primary.is_some() || sample.secondary.is_some());
         Self {
-            rate_limits: codex
+            rate_limits: active_limits
                 .into_iter()
                 .map(|sample| RateLimit {
-                    limit_id: "codex",
+                    limit_id,
                     limit_name: (!sample.limit_name.is_empty()).then(|| sample.limit_name.clone()),
                     primary_limit: sample.primary.as_ref().map(Into::into),
                     secondary_limit: sample.secondary.as_ref().map(Into::into),

@@ -19,6 +19,19 @@ export function query({ prompt, options }) {
       account: { subscriptionType: 'Claude Pro' },
     }),
     mcpServerStatus: async () => [{ name: 'codex', status: 'connected' }],
+    async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(options) {
+      assert.ok(tools, 'side requests must not refresh account usage');
+      assert.deepEqual(options, { skipBehaviors: true });
+      return {
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 32.5, resets_at: '2026-11-30T01:00:00Z' },
+          seven_day: { utilization: 61, resets_at: '2026-12-03T01:00:00Z' },
+          model_scoped: [{ display_name: 'Fable', utilization: 16, resets_at: null }],
+          extra_usage: { is_enabled: true, utilization: 12 },
+        },
+      };
+    },
     close() {},
     async *[Symbol.asyncIterator]() {
       for await (const user of prompt) {

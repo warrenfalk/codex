@@ -54,6 +54,7 @@ use std::sync::Arc;
 use std::sync::RwLock;
 
 const CHATGPT_USAGE_URL: &str = "https://chatgpt.com/settings/usage";
+const CLAUDE_USAGE_URL: &str = "https://claude.ai/new#settings/usage";
 
 #[derive(Debug, Clone)]
 struct StatusContextWindowData {
@@ -136,7 +137,7 @@ struct StatusHistoryCell {
     collaboration_mode: Option<String>,
     model_provider: Option<String>,
     remote_connection: Option<RemoteConnectionStatus>,
-    show_chatgpt_usage_link: bool,
+    usage_url: Option<&'static str>,
     account: Option<StatusAccountDisplay>,
     thread_name: Option<String>,
     session_id: Option<String>,
@@ -356,7 +357,13 @@ impl StatusHistoryCell {
             &approval,
             workspace_root_suffix.as_deref(),
         );
-        let show_chatgpt_usage_link = requires_openai_auth;
+        let usage_url = if model_provider.as_deref()
+            == Some(codex_inference_profiles::CLAUDE_AGENT_PROVIDER_ID)
+        {
+            Some(CLAUDE_USAGE_URL)
+        } else {
+            requires_openai_auth.then_some(CHATGPT_USAGE_URL)
+        };
         let mut account = compose_account_display(account_display);
         let workspace_matches_provider = if remote_connection.is_some() {
             // A connected server owns the provider definitions; only the built-in ID is certain.
@@ -417,7 +424,7 @@ impl StatusHistoryCell {
             collaboration_mode: collaboration_mode.map(ToString::to_string),
             model_provider,
             remote_connection: remote_connection.cloned(),
-            show_chatgpt_usage_link,
+            usage_url,
             account,
             thread_name,
             session_id,
@@ -945,12 +952,12 @@ impl StatusHistoryCell {
         );
         rendered.push(Line::default());
         // Providers such as Bedrock manage limits and billing elsewhere.
-        if self.show_chatgpt_usage_link {
+        if let Some(usage_url) = self.usage_url {
             rendered.extend(word_wrap_lines(
                 [
                     Line::from(vec![
                         "Visit ".fg(accent_color()),
-                        CHATGPT_USAGE_URL.fg(accent_color()).underlined(),
+                        usage_url.fg(accent_color()).underlined(),
                         " for up-to-date".fg(accent_color()),
                     ]),
                     "information on rate limits and credits"
@@ -1013,7 +1020,7 @@ impl HistoryCell for Arc<StatusHistoryCell> {
             crate::terminal_hyperlinks::plain_hyperlink_lines(self.display_lines(width));
         // The usage URL has a known destination; wrapping preserves its underlined spans.
         // Attach that destination to every fragment instead of searching for the full URL.
-        if self.show_chatgpt_usage_link {
+        if let Some(usage_url) = self.usage_url {
             for line in &mut lines {
                 let mut column = 0;
                 for span in &line.line.spans {
@@ -1022,7 +1029,7 @@ impl HistoryCell for Arc<StatusHistoryCell> {
                         line.hyperlinks
                             .push(crate::terminal_hyperlinks::TerminalHyperlink::web(
                                 column..end,
-                                CHATGPT_USAGE_URL.to_string(),
+                                usage_url.to_string(),
                             ));
                     }
                     column = end;

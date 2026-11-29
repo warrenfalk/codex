@@ -18,6 +18,7 @@ use codex_protocol::dynamic_tools::DynamicToolResponse;
 use codex_protocol::dynamic_tools::DynamicToolSpec;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
+use codex_protocol::protocol::RateLimitWindow;
 use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::turn_input::TurnInputRequest;
 use codex_protocol::user_input::UserInput;
@@ -113,6 +114,7 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
             text_elements: Vec::new(),
         }])
     };
+    let mut claude_usage = std::collections::BTreeMap::new();
     for (prompt, expected) in [
         ("CLAUDE_TEST_FIRST_TURN", "Codex found the item."),
         ("CLAUDE_TEST_FOLLOW_UP", "Read the compacted history."),
@@ -125,6 +127,17 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
                     .await??;
             match event.msg {
                 EventMsg::AgentMessage(item) => message = Some(item.message),
+                EventMsg::TokenCount(count) if count.info.is_none() => {
+                    if let Some(snapshot) = count.rate_limits
+                        && let Some(id) = snapshot.limit_id
+                    {
+                        assert!(
+                            claude_usage
+                                .insert(id, (snapshot.primary, snapshot.secondary))
+                                .is_none()
+                        );
+                    }
+                }
                 EventMsg::DynamicToolCallRequest(request) => {
                     assert_eq!(request.namespace.as_deref(), Some("catalog"));
                     assert_eq!(request.tool, "lookup_item");
@@ -162,6 +175,50 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
             }
         }
     }
+    assert_eq!(
+        claude_usage,
+        std::collections::BTreeMap::from([
+            (
+                "claude".to_string(),
+                (
+                    Some(RateLimitWindow {
+                        used_percent: 32.5,
+                        window_minutes: Some(300),
+                        resets_at: Some(1_796_000_400),
+                    }),
+                    Some(RateLimitWindow {
+                        used_percent: 61.0,
+                        window_minutes: Some(10_080),
+                        resets_at: Some(1_796_259_600),
+                    }),
+                ),
+            ),
+            (
+                "claude_fable".to_string(),
+                (
+                    None,
+                    Some(RateLimitWindow {
+                        used_percent: 16.0,
+                        window_minutes: Some(10_080),
+                        resets_at: None,
+                    })
+                ),
+            ),
+            ("claude_opus".to_string(), (None, None)),
+            ("claude_sonnet".to_string(), (None, None)),
+            (
+                "claude_usage_credits".to_string(),
+                (
+                    Some(RateLimitWindow {
+                        used_percent: 12.0,
+                        window_minutes: None,
+                        resets_at: None,
+                    }),
+                    None
+                ),
+            ),
+        ]),
+    );
     Ok(())
 }
 

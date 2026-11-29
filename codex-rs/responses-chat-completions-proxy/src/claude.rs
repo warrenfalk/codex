@@ -141,6 +141,7 @@ async fn respond(
         "chat": translated.chat,
         "thread": thread,
         "toolNames": translated.tools.claude_tool_names(),
+        "refreshUsage": !side_call && thread.is_some(),
     });
     let stream = async_stream::stream! {
         let mut events = StreamTranslator::new(ReasoningContentPolicy::Plaintext);
@@ -158,6 +159,13 @@ async fn respond(
                             break;
                         }
                     },
+                    Ok(WorkerEvent::RateLimits { limit_id, rate_limits }) => {
+                        yield Ok(sse(json!({
+                            "type": "codex.rate_limits",
+                            "metered_limit_name": limit_id,
+                            "rate_limits": rate_limits,
+                        })));
+                    }
                     Ok(WorkerEvent::Done) => {
                         match events.finish(&translated.tools) {
                             Ok(chunks) => {
@@ -198,6 +206,10 @@ async fn respond(
 enum WorkerEvent {
     Chunk {
         chunk: crate::protocol::ChatChunk,
+    },
+    RateLimits {
+        limit_id: String,
+        rate_limits: Value,
     },
     Done,
     Error {

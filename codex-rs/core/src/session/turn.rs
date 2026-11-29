@@ -3865,6 +3865,22 @@ async fn try_run_sampling_request(
                 includes_reasoning = included;
             }
             ResponseEvent::RateLimits(snapshot) => {
+                if snapshot
+                    .limit_id
+                    .as_deref()
+                    .is_some_and(|id| id == "claude" || id.starts_with("claude_"))
+                {
+                    // Claude meters belong to the provider account, independent of Codex quota state.
+                    sess.send_event(
+                        &turn_context,
+                        EventMsg::TokenCount(codex_protocol::protocol::TokenCountEvent {
+                            info: None,
+                            rate_limits: Some(snapshot),
+                        }),
+                    )
+                    .await;
+                    continue;
+                }
                 // Update internal state with latest rate limits, but defer sending until
                 // token usage is available to avoid duplicate TokenCount events.
                 sess.record_rate_limits_info(snapshot).await;

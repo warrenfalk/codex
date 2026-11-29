@@ -6,6 +6,7 @@ import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const toolPrefix = 'mcp__codex__';
 const toolSearch = 'ToolSearch';
@@ -309,8 +310,42 @@ async function readStep(live, structured, originalNames) {
   }
 }
 
+// Refresh during normal inference, independently of the TUI and its /status command.
+const usageRefreshIntervalMs = 15 * 60 * 1000;
+let nextUsageRefresh = 0;
+let pendingUsage;
+
+function publishUsage(report) {
+  const limits = report?.rate_limits;
+  if (!report?.rate_limits_available || !limits) return;
+
+  const window = (limit, minutes) => {
+    if (!Number.isFinite(limit?.utilization) || limit.utilization < 0) return undefined;
+    const reset = typeof limit.resets_at === 'string' ? Date.parse(limit.resets_at) : NaN;
+    return {
+      used_percent: limit.utilization,
+      window_minutes: minutes,
+      reset_at: Number.isFinite(reset) ? Math.floor(reset / 1000) : undefined,
+    };
+  };
+  const week = 7 * 24 * 60;
+  const models = Array.isArray(limits.model_scoped) ? limits.model_scoped : [];
+  const modelLimit = (name) => models.find(
+    (limit) => typeof limit?.display_name === 'string' && limit.display_name.toLowerCase() === name,
+  );
+  for (const [name, primary, secondary] of [
+    ['claude', window(limits.five_hour, 5 * 60), window(limits.seven_day, week)],
+    ['claude_opus', undefined, window(limits.seven_day_opus ?? modelLimit('opus'), week)],
+    ['claude_sonnet', undefined, window(limits.seven_day_sonnet ?? modelLimit('sonnet'), week)],
+    ['claude_fable', undefined, window(modelLimit('fable'), week)],
+    ['claude_usage_credits', limits.extra_usage?.is_enabled ? window(limits.extra_usage) : undefined],
+  ]) {
+    send({ type: 'rate_limits', limit_id: name, rate_limits: { primary, secondary } });
+  }
+}
+
 let live;
-async function respond({ chat, thread, toolNames }) {
+async function respond({ chat, thread, toolNames, refreshUsage }) {
   const firstConversationItem = chat.messages.findIndex(({ role }) => role !== 'system' && role !== 'developer');
   const leadingInstructions = firstConversationItem === -1 ? chat.messages.length : firstConversationItem;
   const system = chat.messages.slice(0, leadingInstructions).map(({ content }) => content).join('\n\n');
@@ -364,11 +399,31 @@ async function respond({ chat, thread, toolNames }) {
     live = await openSession(chat, definitions, system, key);
     live.queue.push(userMessage(checkpoint(messages)));
   }
+  const { session } = live;
+  const loadUsage = session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+  if (refreshUsage && !pendingUsage && typeof loadUsage === 'function' && Date.now() >= nextUsageRefresh) {
+    nextUsageRefresh = Date.now() + usageRefreshIntervalMs;
+    const refresh = { finished: false, report: undefined };
+    const load = Promise.resolve().then(() => loadUsage.call(session, { skipBehaviors: true }));
+    refresh.promise = Promise.race([load, delay(10_000, undefined, { ref: false })])
+      .then((report) => { refresh.report = report; }, () => {})
+      .finally(() => { refresh.finished = true; });
+    pendingUsage = refresh;
+  }
   const { text, tool_calls } = await readStep(live, Boolean(chat.response_format), originalNames);
   live.waiting = tool_calls.map(({ id }) => id);
   live.history = text || tool_calls.length
     ? [...history, fingerprint({ role: 'assistant', content: text || null, tool_calls })]
     : history;
+  if (refreshUsage && pendingUsage) {
+    if (!live.waiting.length && !pendingUsage.finished) {
+      await Promise.race([pendingUsage.promise, delay(750, undefined, { ref: false })]);
+    }
+    if (pendingUsage.finished) {
+      publishUsage(pendingUsage.report);
+      pendingUsage = undefined;
+    }
+  }
   send({ type: 'done' });
 }
 

@@ -845,7 +845,7 @@ impl ChatWidget {
             StatusLineItem::FiveHourLimit => {
                 let (window, is_secondary) = self
                     .rate_limit_snapshots_by_limit_id
-                    .get("codex")
+                    .get(self.status_line_limit_id())
                     .and_then(five_hour_status_window)?;
                 let label = limit_label_for_window(window.window_minutes, is_secondary);
                 self.status_line_limit_display(Some(window), &label)
@@ -853,7 +853,7 @@ impl ChatWidget {
             StatusLineItem::WeeklyLimit | StatusLineItem::WeeklyLimitBar => {
                 let (window, is_secondary) = self
                     .rate_limit_snapshots_by_limit_id
-                    .get("codex")
+                    .get(self.status_line_limit_id())
                     .and_then(weekly_status_window)?;
                 let remaining = (100.0 - window.used_percent).clamp(0.0, 100.0);
                 if item == StatusLineItem::WeeklyLimitBar {

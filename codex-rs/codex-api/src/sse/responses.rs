@@ -8,6 +8,7 @@ use crate::common::SafetyBufferingTreatment;
 use crate::error::ApiError;
 use crate::guardian_assessment::parse_guardian_assessment;
 use crate::rate_limits::parse_all_rate_limits;
+use crate::rate_limits::parse_rate_limit_event;
 use crate::safety_buffering::treatment_from_headers;
 use crate::telemetry::SseTelemetry;
 use codex_client::ByteStream;
@@ -665,6 +666,17 @@ async fn process_sse_with_treatment(
                 continue;
             }
         };
+        if event.kind() == "codex.rate_limits" {
+            if let Some(snapshot) = parse_rate_limit_event(&sse.data)
+                && tx_event
+                    .send(Ok(ResponseEvent::RateLimits(snapshot)))
+                    .await
+                    .is_err()
+            {
+                return;
+            }
+            continue;
+        }
         let safety_buffering = event.safety_buffering(&safety_buffering_treatment);
         let metadata_events = event.metadata_events(safety_buffering);
 
