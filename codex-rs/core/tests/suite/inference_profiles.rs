@@ -98,6 +98,7 @@ async fn claude_agent_continues_codex_tools_and_uses_codex_compaction() -> Resul
                     .await??;
             match event.msg {
                 EventMsg::AgentMessage(item) => message = Some(item.message),
+                EventMsg::ContextCompacted(_) => anyhow::bail!("unexpected automatic compaction"),
                 EventMsg::Error(error) => anyhow::bail!("{}", error.message),
                 EventMsg::TurnComplete(_) => break,
                 _ => {}

@@ -8,6 +8,8 @@ export function query({ prompt, options }) {
   const tools = options.mcpServers.codex?.instance;
   const calls = tools?.handlers.get('call');
   const usage = { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 5 };
+  // Reproduce the context usage reported at a tool boundary in a real Claude turn.
+  const toolUsage = { input_tokens: 6_000, output_tokens: 221, cache_read_input_tokens: 284_000 };
   const stream = (event) => ({ type: 'stream_event', event });
   const result = (result) => ({ type: 'result', subtype: 'success', result, usage });
   return {
@@ -46,7 +48,7 @@ export function query({ prompt, options }) {
           type: 'assistant',
           message: { content: [{ type: 'tool_use', id, name, input }] },
         };
-        yield stream({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage });
+        yield stream({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: toolUsage });
         yield stream({ type: 'message_stop' });
         // Only the original SDK iterator has this pending call. A new query cannot produce the success marker.
         assert.match((await pending).content[0].text, /Plan updated/);

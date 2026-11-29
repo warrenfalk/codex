@@ -56,5 +56,8 @@ dependencies or sign-in produce actionable errors.
   another provider's opaque compaction state cannot be replayed as Claude history.
 - Codex's manual and automatic text compaction stay in control. When Codex compacts immediately
   before switching to Claude, the previous model produces a text summary.
+- Claude Sonnet, Opus, and Fable 5.2 use a 1 million token context window by default. Codex
+  uses that window for context reporting and automatic compaction, with its usual safety margin.
+  A smaller `model_context_window` override still applies.
 - Verification covers a streaming turn, same-process tool continuation, a separate compaction
   request, replay from changed history, and isolation of Claude's tools and credentials.

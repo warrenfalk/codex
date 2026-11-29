@@ -229,8 +229,8 @@ pub fn claude_agent_models() -> [ModelInfo; 3] {
         model.visibility = ModelVisibility::List;
         model.priority = priority;
         model.apply_patch_tool_type = Some(ApplyPatchToolType::Freeform);
-        model.context_window = Some(200_000);
-        model.max_context_window = Some(200_000);
+        model.context_window = Some(1_000_000);
+        model.max_context_window = Some(1_000_000);
         model.comp_hash = Some(slug.to_string());
         model.input_modalities = vec![InputModality::Text, InputModality::Image];
         model
