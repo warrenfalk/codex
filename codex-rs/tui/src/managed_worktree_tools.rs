@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 pub(crate) struct ManagedWorktreeTools {
+    pub(crate) codex_home: PathBuf,
     manager: WorktreeManager,
     source_config_builder: ConfigBuilder,
     operations: Arc<Mutex<HashMap<String, Operation>>>,
@@ -79,6 +80,7 @@ impl ManagedWorktreeTools {
         )
         .await?;
         Ok(Self {
+            codex_home: config.codex_home.to_path_buf(),
             manager: WorktreeManager::new(WorktreeSettings::for_cli(
                 &config.codex_home,
                 host.config_toml.desktop.as_ref(),

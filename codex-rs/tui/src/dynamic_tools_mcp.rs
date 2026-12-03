@@ -2,6 +2,7 @@
 
 use crate::app_event_sender::AppEventSender;
 use crate::dynamic_tools;
+use crate::dynamic_tools::worktree_workers;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
@@ -139,7 +140,8 @@ impl DynamicToolMcpServer {
                 "create_thread": {"approval_mode": "prompt"},
                 "send_message_to_thread": {"approval_mode": "prompt"},
                 "fork_thread": {"approval_mode": "prompt"},
-                "create_worktree": {"approval_mode": "approve"}
+                "create_worktree": {"approval_mode": "approve"},
+                "start_worktree_worker": {"approval_mode": "prompt"}
             }
         });
         if let Some(overrides) = thread_start_params.config.as_mut() {
@@ -223,8 +225,15 @@ impl ServerHandler for DynamicToolMcpHandler {
     ) -> Result<ListToolsResult, McpError> {
         let mut tools = Vec::new();
         let mut specs = dynamic_tools::tool_specs();
-        if self.worktrees.is_some() {
+        if let Some(service) = &self.worktrees {
             specs.extend(crate::managed_worktree_tool_specs::specs());
+            if service
+                .codex_home
+                .join(worktree_workers::CONFIG_FILE)
+                .is_file()
+            {
+                specs.push(worktree_workers::spec());
+            }
         }
         for spec in specs {
             let functions = match spec {
@@ -310,7 +319,19 @@ impl ServerHandler for DynamicToolMcpHandler {
             .ok_or_else(|| {
                 McpError::internal_error("TUI is reconnecting; tool was not sent", None)
             })?;
-        let response = if matches!(
+        let response = if params.tool == worktree_workers::TOOL_NAME {
+            let service = self.worktrees.as_ref().ok_or_else(|| {
+                McpError::invalid_params("Worktree workers require a local connection", None)
+            })?;
+            worktree_workers::execute(
+                &request_handle,
+                params,
+                &service.codex_home,
+                &self.features,
+                &app_event_tx,
+            )
+            .await
+        } else if matches!(
             params.tool.as_str(),
             "create_worktree" | "get_worktree_creation_status" | "list_worktrees"
         ) {

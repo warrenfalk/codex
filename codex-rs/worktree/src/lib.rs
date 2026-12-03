@@ -24,6 +24,41 @@ pub use git::default_worktree_base;
 pub use settings::DEFAULT_WORKTREE_KEEP_COUNT;
 pub use settings::WorktreeSettings;
 
+/// Verify that a project provisioner returned a linked checkout registered to
+/// the source repository and report its checked-out branch.
+pub fn registered_worktree_branch(source: &Path, checkout: &Path) -> Result<String> {
+    let checkout = dunce::canonicalize(checkout)?;
+    let common_dir = resolve_git_path(source, "--git-common-dir")?;
+    validate_linked_worktree(&checkout, &common_dir)?;
+    let output = git_output(
+        source,
+        GitOperation::Metadata,
+        ["worktree", "list", "--porcelain", "-z"],
+    )?;
+    let fields = output.stdout.split(|byte| *byte == 0).collect::<Vec<_>>();
+    for entry in fields.split(|field| field.is_empty()) {
+        let Some(path) = entry
+            .first()
+            .and_then(|field| field.strip_prefix(b"worktree "))
+        else {
+            continue;
+        };
+        if dunce::canonicalize(git_path_from_bytes(path)?)
+            .ok()
+            .as_ref()
+            != Some(&checkout)
+        {
+            continue;
+        }
+        let branch = entry
+            .iter()
+            .find_map(|field| field.strip_prefix(b"branch refs/heads/"))
+            .context("worktree must have a checked-out branch")?;
+        return Ok(std::str::from_utf8(branch)?.to_owned());
+    }
+    bail!("checkout is not registered in the source repository")
+}
+
 /// A Desktop-compatible checkout and the cwd that should be used to start its thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,36 +253,9 @@ impl WorktreeManager {
                 continue;
             }
             let canonical_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
-            let linked_git_file = fs::symlink_metadata(canonical_root.join(".git"))
-                .is_ok_and(|metadata| metadata.file_type().is_file());
-            if !has_managed_layout(&managed_root, &canonical_root) || !linked_git_file {
-                continue;
-            }
-            if linked_worktree_common_dir(&canonical_root).ok().as_ref() != Some(&source_common_dir)
+            if !has_managed_layout(&managed_root, &canonical_root)
+                || validate_linked_worktree(&canonical_root, &source_common_dir).is_err()
             {
-                continue;
-            }
-            // A different linked checkout can occupy a stale registration's path.
-            // Require its administration directory to point back to this checkout.
-            let Ok(git_dir) = resolve_git_path(&canonical_root, "--git-dir") else {
-                continue;
-            };
-            let Ok(backlink) = fs::read(git_dir.join("gitdir")) else {
-                continue;
-            };
-            let backlink = backlink.strip_suffix(b"\n").unwrap_or(&backlink);
-            #[cfg(windows)]
-            let backlink = backlink.strip_suffix(b"\r").unwrap_or(backlink);
-            let Ok(backlink) = git_path_from_bytes(backlink) else {
-                continue;
-            };
-            let Ok(backlink) = dunce::canonicalize(git_dir.join(backlink)) else {
-                continue;
-            };
-            let Ok(git_file) = dunce::canonicalize(canonical_root.join(".git")) else {
-                continue;
-            };
-            if backlink != git_file {
                 continue;
             }
             let cwd = root.join(relative_cwd);
@@ -380,6 +388,26 @@ fn linked_worktree_common_dir(checkout: &Path) -> Result<PathBuf> {
     Ok(common_dir)
 }
 
+fn validate_linked_worktree(checkout: &Path, common_dir: &Path) -> Result<()> {
+    let git_file = checkout.join(".git");
+    if !fs::symlink_metadata(&git_file)?.file_type().is_file()
+        || linked_worktree_common_dir(checkout)? != common_dir
+    {
+        bail!("checkout is not a linked worktree of the source repository");
+    }
+    // A different linked checkout can occupy a stale registration's path.
+    let git_dir = resolve_git_path(checkout, "--git-dir")?;
+    let backlink = fs::read(git_dir.join("gitdir"))?;
+    let backlink = backlink.strip_suffix(b"\n").unwrap_or(&backlink);
+    #[cfg(windows)]
+    let backlink = backlink.strip_suffix(b"\r").unwrap_or(backlink);
+    let backlink = dunce::canonicalize(git_dir.join(git_path_from_bytes(backlink)?))?;
+    if backlink != dunce::canonicalize(git_file)? {
+        bail!("worktree Git metadata points to a different checkout");
+    }
+    Ok(())
+}
+
 fn has_managed_layout(root: &Path, checkout: &Path) -> bool {
     let Ok(relative) = checkout.strip_prefix(root) else {
         return false;
@@ -403,7 +431,8 @@ fn resolve_git_path(checkout: &Path, argument: &str) -> Result<PathBuf> {
         .with_context(|| format!("cannot resolve Git path {}", path.display()))
 }
 
-fn repository_root(cwd: &Path) -> Result<PathBuf> {
+/// Resolve the root of the checkout containing a local working directory.
+pub fn repository_root(cwd: &Path) -> Result<PathBuf> {
     let path = git_path(cwd, ["rev-parse", "--show-toplevel"])?;
     dunce::canonicalize(&path)
         .with_context(|| format!("cannot resolve repository root {}", path.display()))

@@ -73,6 +73,9 @@ use uuid::Uuid;
 #[path = "dynamic_tools_response.rs"]
 mod response;
 
+#[path = "worktree_workers.rs"]
+pub(crate) mod worktree_workers;
+
 pub(crate) const NAMESPACE: &str = "codex_tui";
 pub(crate) const DELEGATION_TOOLS: [&str; 3] =
     ["create_thread", "send_message_to_thread", "fork_thread"];
